@@ -1,0 +1,60 @@
+{
+  "name": "@modeldial/wrapped",
+  "version": "0.1.0",
+  "description": "Local-first, read-only CLI for generating portable annual AI coding agent usage summaries (md26-v1)",
+  "keywords": [
+    "modeldial",
+    "wrapped",
+    "ai-coding",
+    "token-usage",
+    "codex",
+    "claude-code",
+    "gemini-cli",
+    "grok",
+    "opencode",
+    "openclaw",
+    "antigravity",
+    "local-first",
+    "privacy"
+  ],
+  "homepage": "https://modeldial.com/en/wrapped/2026",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/ModelDialAI/modeldial-wrapped.git"
+  },
+  "bugs": {
+    "url": "https://github.com/ModelDialAI/modeldial-wrapped/issues"
+  },
+  "author": "ModelDial",
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": ">=20.19"
+  },
+  "bin": {
+    "modeldial-wrapped": "./dist/cli.js"
+  },
+  "exports": {
+    ".": "./dist/index.js"
+  },
+  "types": "./dist/index.d.ts",
+  "files": [
+    "dist",
+    "LICENSE",
+    "NOTICE",
+    "README.md",
+    "README.zh-CN.md"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "test": "npm run build && node --test test/*.test.mjs",
+    "prepare": "npm run build"
+  },
+  "dependencies": {
+    "fzstd": "^0.1.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "typescript": "^5.7.2"
+  }
+}
