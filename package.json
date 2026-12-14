@@ -20,7 +20,7 @@
   "homepage": "https://modeldial.com/en/wrapped/2026",
   "repository": {
     "type": "git",
-    "url": "https://github.com/ModelDialAI/modeldial-wrapped.git"
+    "url": "git+https://github.com/ModelDialAI/modeldial-wrapped.git"
   },
   "bugs": {
     "url": "https://github.com/ModelDialAI/modeldial-wrapped/issues"
@@ -32,7 +32,7 @@
     "node": ">=20.19"
   },
   "bin": {
-    "modeldial-wrapped": "./dist/cli.js"
+    "modeldial-wrapped": "dist/cli.js"
   },
   "exports": {
     ".": "./dist/index.js"
