@@ -1,6 +1,6 @@
 {
   "name": "@modeldial/wrapped",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Local-first, read-only CLI for generating portable annual AI coding agent usage summaries (md26-v1)",
   "keywords": [
     "modeldial",
@@ -14,6 +14,12 @@
     "opencode",
     "openclaw",
     "antigravity",
+    "dsh",
+    "cline",
+    "roo-code",
+    "kilo-code",
+    "kimi-cli",
+    "qwen-code",
     "local-first",
     "privacy"
   ],

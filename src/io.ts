@@ -3,6 +3,7 @@ import { readdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { spawn } from 'node:child_process';
 import * as zlib from 'node:zlib';
+import { zstdChunks } from './zstd.js';
 
 export async function walk(root: string, accept: (name: string) => boolean): Promise<string[]> {
   const out: string[] = [];
@@ -28,15 +29,8 @@ export async function walk(root: string, accept: (name: string) => boolean): Pro
 }
 
 async function* decoded(path: string, force?: 'js' | 'system'): AsyncGenerator<Buffer> {
-  if (!path.endsWith('.zst')) { yield* createReadStream(path, { highWaterMark: 1024 * 1024 }); return; }
-  const zstd = (zlib as any).createZstdDecompress;
-  if (zstd && !force) {
-    const file = createReadStream(path, { highWaterMark: 4 * 1024 * 1024 });
-    const stream = file.pipe(zstd({ chunkSize: 8 * 1024 * 1024 }));
-    file.on('error', error => stream.destroy(error));
-    try { yield* stream; } finally { file.destroy(); stream.destroy(); }
-    return;
-  }
+  if (!/\.zstd?$/.test(path)) { yield* createReadStream(path, { highWaterMark: 1024 * 1024 }); return; }
+  if (!force && typeof (zlib as any).createZstdDecompress === 'function') { yield* zstdChunks(path); return; }
   if (force !== 'js') {
     const child = spawn('zstd', ['-q', '-d', '-c', '--', path], { stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true });
     const done = new Promise<number | null>((resolve, reject) => {
@@ -53,16 +47,7 @@ async function* decoded(path: string, force?: 'js' | 'system'): AsyncGenerator<B
       if (emitted || error.code !== 'ENOENT') throw error;
     } finally { if (child.exitCode === null) child.kill(); }
   }
-  const { Decompress } = await import('fzstd');
-  let chunks: Uint8Array[] = [];
-  const decoder = new Decompress(chunk => { chunks.push(chunk); });
-  for await (const compressed of createReadStream(path, { highWaterMark: 256 * 1024 })) {
-    decoder.push(compressed as Buffer);
-    for (const chunk of chunks) yield Buffer.from(chunk.buffer, chunk.byteOffset, chunk.byteLength);
-    chunks = [];
-  }
-  decoder.push(new Uint8Array(), true);
-  for (const chunk of chunks) yield Buffer.from(chunk.buffer, chunk.byteOffset, chunk.byteLength);
+  yield* zstdChunks(path, false);
 }
 
 // Codex bodies can be hundreds of megabytes. Classify from a bounded prefix

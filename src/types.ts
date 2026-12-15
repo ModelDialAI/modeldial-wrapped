@@ -1,4 +1,4 @@
-export const SOURCES = ['codex', 'claude-code', 'antigravity', 'gemini-cli', 'grok', 'opencode', 'openclaw'] as const;
+export const SOURCES = ['codex', 'claude-code', 'antigravity', 'gemini-cli', 'grok', 'opencode', 'openclaw', 'dsh', 'cline', 'roo-code', 'kilo-code', 'kimi-cli', 'qwen-code'] as const;
 export type Source = typeof SOURCES[number];
 export const FAMILIES = ['openai', 'grok', 'gemini', 'claude', 'other'] as const;
 export type Family = typeof FAMILIES[number];
@@ -44,8 +44,9 @@ export function count(value: unknown): number {
   if (!Number.isSafeInteger(n)) throw new Error('Token count exceeds the safe integer range');
   return n;
 }
+export const MAX_DATE_MS = 8_640_000_000_000_000;
 export function timestamp(value: unknown): number {
   const n = typeof value === 'number' ? (value < 1e11 ? value * 1000 : value)
     : typeof value === 'string' ? Date.parse(value) : NaN;
-  return Number.isFinite(n) && n > 0 ? n : NaN;
+  return Number.isFinite(n) && n > 0 && n <= MAX_DATE_MS ? n : NaN;
 }

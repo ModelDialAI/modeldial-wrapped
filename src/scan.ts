@@ -3,6 +3,7 @@ import { basename, dirname, join } from 'node:path';
 import { readFile } from 'node:fs/promises';
 import { walk, readLines } from './io.js';
 import { parseMetadata } from './metadata.js';
+import { scanAdditionalSource } from './agents.js';
 import { scanCodexFiles } from './pool.js';
 import { reconcileCodex } from './codex.js';
 import { AntigravityIndex, ClaudeParser, antigravityIds, antigravityRecord, geminiRecords, grokRecords, openClawRecord, openCodeRecord, retainHighest } from './parsers.js';
@@ -119,6 +120,8 @@ export async function scan(options: ScanOptions = {}): Promise<ScanResult> {
           retainHighest(out, openClawRecord(d, session, model));
         });
       }
+    } else {
+      for (const r of await scanAdditionalSource(source, home, env, s)) out.set(r.key, r);
     }
     const result = [...out.values()]; s.records = result.length; s.tokens = result.reduce((n, r) => n + tokenSum(r), 0);
     s.elapsedMs = Math.round(performance.now() - started);

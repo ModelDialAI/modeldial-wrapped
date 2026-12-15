@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { isIP } from 'node:net';
 import { FAMILIES, SOURCES, emptyBuckets, tokenSum, type Family, type Md26Report, type UsageRecord } from './types.js';
-export const VERSION = '0.1.0';
+export const VERSION = '0.2.0';
 export const GENERATED_BY = `modeldial-wrapped@${VERSION}`;
 const modelPattern = /^[a-zA-Z0-9._:+-]{1,64}$/;
 function isPrivateHostSegment(segment: string): boolean {
@@ -32,20 +32,36 @@ function privateModel(name: string): boolean {
   return false;
 }
 
+const providerPrefix = /^(?:openrouter\/)?(?:openai|anthropic|google|gemini|vertex_ai|xai|x-ai|github-copilot|deepseek|moonshot|moonshotai|kimi|qwen|dashscope|alibaba|zhipu|z-ai|zai|minimax|mistralai|meta-llama)\//;
+const recognizedModelSuffix = /^(?:gpt[._-]|o[1-9][._-]|grok[._-]|gemini[._-]|claude[._-]|deepseek[._-]|kimi[._-]|qwen[0-9._-]|glm[._-]|minimax[._-])/;
+const driveSegment = /(?:^|[\\/])[a-z]:/i;
+
 function modelName(raw: string): string {
   let name = typeof raw === 'string' ? raw.trim().toLowerCase() : '';
-  // A drive path must be rejected before a model-family route prefix could
-  // mistake its drive letter for a provider (for example c:/gpt-test).
-  if (/^[a-z]:(?:$|[\\/])/.test(name)) return name;
+  // Reject any Windows drive-letter segment before or after stripping prefixes
+  // (e.g. c:/gpt-test, openai/c:/qwen3-payroll, deepseek/z:/deepseek-private).
+  if (driveSegment.test(name)) return name;
   // Recognized providers and model-family route suffixes only; arbitrary local
   // paths are replaced, never echoed in errors.
-  name = name.replace(/^(?:openrouter\/)?(?:openai|anthropic|google|gemini|vertex_ai|xai|x-ai|github-copilot)\//, '');
-  name = name.replace(/^[a-z0-9._:+-]{1,64}\/(?=(?:gpt[._-]|o[1-9][._-]|grok[._-]|gemini[._-]|claude[._-]))/, '');
+  const strippedProvider = name.replace(providerPrefix, '');
+  if (strippedProvider !== name) {
+    name = strippedProvider;
+    if (driveSegment.test(name)) return name;
+    return name;
+  }
+  const slash = name.indexOf('/');
+  if (slash > 0 && name.indexOf('/', slash + 1) < 0) {
+    const prefix = name.slice(0, slash);
+    const suffix = name.slice(slash + 1);
+    if (/^[a-z0-9._:+-]{1,64}$/.test(prefix) && !driveSegment.test(prefix) && !privateModel(prefix) && recognizedModelSuffix.test(suffix)) {
+      return suffix;
+    }
+  }
   return name;
 }
 export function normalizeModel(raw: string): string {
   const name = modelName(raw);
-  if (/[@\\/~]/.test(name) || /^[a-z]:(?:$|[\\/])/.test(name)) return 'unknown';
+  if (/[@\\/~]/.test(name) || driveSegment.test(name)) return 'unknown';
   if (privateModel(name)) return `private-model-${createHash('sha256').update(name).digest('hex').slice(0, 12)}`;
   return modelPattern.test(name) ? name : 'unknown';
 }
@@ -162,7 +178,7 @@ export function assertReport(value: unknown): asserts value is Md26Report {
     if (actual.length !== expected.length || actual.some((key, i) => key !== [...expected].sort()[i])) bad();
   }
   function integer(n: unknown): void { if (!Number.isSafeInteger(n) || (n as number) < 0) bad(); }
-  function label(s: unknown): void { if (typeof s !== 'string' || !modelPattern.test(s) || /[/\\~@]/.test(s) || /^[a-z]:$/i.test(s) || privateModel(s)) bad(); }
+  function label(s: unknown): void { if (typeof s !== 'string' || !modelPattern.test(s) || /[/\\~@]/.test(s) || /^[a-z]:/i.test(s) || privateModel(s)) bad(); }
   function ratio(n: unknown): void { if (typeof n !== 'number' || !Number.isFinite(n) || n < 0 || n > 1) bad(); }
   const r = value as Md26Report;
   keys(r, ['schema', 'year', 'generatedBy', 'asOf', 'tz', 'sources', 'modelsCount', 'agentsCount', 'cacheHitRate', 'totals', 'families', 'peakModel', 'topModels', 'recentHighlight', 'daily']);

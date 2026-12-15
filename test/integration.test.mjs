@@ -200,12 +200,12 @@ test('OpenCode copied v2 fork rows are excluded at a sparse parent boundary', as
 
 test('CLI help, version, and invalid options do not scan native stores', () => {
   assert.match(execFileSync(process.execPath, ['dist/cli.js', '--help'], { encoding: 'utf8' }), /--sources/);
-  assert.equal(execFileSync(process.execPath, ['dist/cli.js', '--version'], { encoding: 'utf8' }).trim(), '0.1.0');
+  assert.equal(execFileSync(process.execPath, ['dist/cli.js', '--version'], { encoding: 'utf8' }).trim(), '0.2.0');
   assert.throws(() => execFileSync(process.execPath, ['dist/cli.js', '--unknown'], { stdio: 'pipe' }), error => error.status === 1 && error.stdout.length === 0);
 });
 
 test('npm-style symlink starts the CLI main function', { skip: process.platform === 'win32' }, async t => {
   const root = await fixture(t); const bin = join(root, 'modeldial-wrapped');
   await symlink(join(process.cwd(), 'dist/cli.js'), bin);
-  assert.equal(execFileSync(process.execPath, [bin, '--version'], { encoding: 'utf8' }), '0.1.0\n');
+  assert.equal(execFileSync(process.execPath, [bin, '--version'], { encoding: 'utf8' }), '0.2.0\n');
 });
