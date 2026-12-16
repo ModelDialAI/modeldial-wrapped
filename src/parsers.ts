@@ -293,6 +293,40 @@ export function openCodeRecord(d: any, id?: string, session?: string, time?: unk
     });
 }
 
+// Pi and OMP share one session JSONL format: a header line, then entries
+// whose `message` carries assistant usage in disjoint buckets. Forked sessions
+// copy ancestor entries verbatim, so an entry keeps the same 8-hex id and
+// timestamp across files. Ids are short and could collide between unrelated
+// entries, so the timestamp is part of the identity; genuine copies still
+// match. OMP also records side model calls (titles, memory, review advisors)
+// as `model_usage` entries with no message wrapper, counted under a separate
+// key namespace so they can never merge with a message id.
+export function piRecord(source: 'pi' | 'omp', d: any, fallbackModel?: string): UsageRecord | undefined {
+  const sideCall = d.type === 'model_usage';
+  if (!sideCall && d.type !== 'message') return;
+  const m = sideCall ? d : d.message;
+  if (sideCall ? d.role === 'user' : (!m || m.role !== 'assistant')) return;
+  const u = sideCall ? d.usage : m.usage;
+  if (!isPlainObject(u)) return;
+  const input = count(u.input); const read = count(u.cacheRead); const write = count(u.cacheWrite);
+  const output = count(u.output);
+  const base = input + read + write + output;
+  // An explicit total above the four buckets is reasoning that was reported
+  // separately; reasoningTokens/reasoning otherwise duplicates output.
+  const extra = Math.max(0, count(u.totalTokens) - base);
+  const time = d.timestamp ?? m.timestamp;
+  const id = sideCall ? d.id : d.id ?? m.responseId;
+  const prefix = sideCall ? 'mu:' : 'm:';
+  const key = typeof id === 'string' && id ? `${source}|${prefix}${id}|${time}`
+    : `${source}|${prefix}|${time}|${m.model ?? d.model ?? fallbackModel ?? source}|${base}|${extra}`;
+  return record(source, m.model ?? d.model ?? fallbackModel, time, key,
+    { input, cacheRead: read, cacheWrite: write, output: output + extra });
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
 export function openClawRecord(d: any, session: string, model?: string): UsageRecord | undefined {
   if (d.type !== 'message' || d.message?.role !== 'assistant' || !d.message.usage) return;
   const m = d.message; const u = m.usage;

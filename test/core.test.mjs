@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { CodexParser, reconcileCodex, replayedParentLength } from '../dist/codex.js';
 import { parseMetadata } from '../dist/metadata.js';
-import { ClaudeParser, antigravityRecord, geminiRecords, grokRecords, openClawRecord, openCodeRecord, retainHighest } from '../dist/parsers.js';
+import { ClaudeParser, antigravityRecord, geminiRecords, grokRecords, openClawRecord, openCodeRecord, piRecord, retainHighest } from '../dist/parsers.js';
 import { buildReport, assertReport, normalizeModel, validateTimezone } from '../dist/report.js';
 import { formatReport } from '../dist/cli.js';
 import { tokenSum } from '../dist/types.js';
@@ -124,6 +124,24 @@ test('Gemini session input variants and explicit totals prevent reasoning double
 test('OpenCode separate reasoning and OpenClaw included reasoning/remainders', () => {
   assert.equal(tokenSum(openCodeRecord({ id: 'message', modelID: 'gpt-test', time: { created: Date.parse(time) }, tokens: { input: 20, output: 10, reasoning: 5, cache: { read: 40, write: 2 }, total: 77 } })), 77);
   assert.equal(tokenSum(openClawRecord({ type: 'message', id: 'message', timestamp: time, message: { role: 'assistant', model: 'gpt-test', usage: { input: 20, output: 10, cacheRead: 40, cacheWrite: 2, totalTokens: 72 } } }, 'session')), 72);
+});
+test('Pi and OMP assistant usage stays in disjoint buckets and deduplicates by entry id and timestamp', () => {
+  const entry = (id, usage, timestamp = time) => ({ type: 'message', id, timestamp, message: { role: 'assistant', model: 'gpt-test', usage } });
+  const map = new Map();
+  retainHighest(map, piRecord('pi', entry('same', { input: 20, output: 10, cacheRead: 40, cacheWrite: 2, totalTokens: 72 })));
+  retainHighest(map, piRecord('pi', entry('same', { input: 20, output: 10, cacheRead: 40, cacheWrite: 2, totalTokens: 72 })));
+  assert.equal(map.size, 1); assert.equal(sum([...map.values()]), 72);
+  // Same short 8-hex id at another timestamp is a distinct entry, not a copy.
+  retainHighest(map, piRecord('pi', entry('same', { input: 1, output: 1, cacheRead: 0, cacheWrite: 0, totalTokens: 2 }, '2026-06-01T12:00:01Z')));
+  assert.equal(map.size, 2); assert.equal(sum([...map.values()]), 74);
+  const other = piRecord('pi', entry('other', { input: 2, output: 3, cacheRead: 4, cacheWrite: 0, totalTokens: 9, reasoning: 3 }));
+  assert.deepEqual([other.input, other.cacheRead, other.cacheWrite, other.output], [2, 4, 0, 3]);
+  assert.equal(tokenSum(piRecord('omp', { type: 'message', id: 'omp', timestamp: time, message: { role: 'assistant', model: 'gpt-test', usage: { input: 1, output: 1, cacheRead: 1, cacheWrite: 1, totalTokens: 10 } } })), 10);
+  // OMP side calls use a separate key namespace even when their id matches a message.
+  const side = piRecord('omp', { type: 'model_usage', id: 'same', timestamp: time, role: 'judge', model: 'gpt-test', usage: { input: 5, output: 2, cacheRead: 1, cacheWrite: 0, totalTokens: 8 } });
+  assert.equal(tokenSum(side), 8); assert.notEqual(side.key, piRecord('omp', entry('same', { input: 5, output: 2, cacheRead: 1, cacheWrite: 0, totalTokens: 8 })).key);
+  assert.equal(piRecord('pi', { type: 'message', id: 'x', timestamp: time, message: { role: 'user', content: 'SYNTHETIC_BODY' } }), undefined);
+  assert.equal(piRecord('pi', { type: 'message', id: 'x', timestamp: time, message: { role: 'assistant', model: 'gpt-test', usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0 } } }), undefined);
 });
 function synthetic(model = 'gpt-test', timestamp = time, tokens = 100, source = 'codex') { return { source, model, timestamp: Date.parse(timestamp), key: `${model}|${timestamp}`, input: tokens / 2, cacheRead: tokens / 4, cacheWrite: 0, output: tokens / 4 }; }
 const opts = { year: 2026, tz: 'UTC', now: new Date('2027-01-01T00:00:00Z') };

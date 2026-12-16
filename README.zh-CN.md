@@ -1,7 +1,7 @@
 <div align="center">
   <h1>@modeldial/wrapped</h1>
   <p><strong>本地优先、只读运行的 AI 编程 Agent 年度用量汇总 CLI。</strong></p>
-  <p>扫描本机七类主流 AI 编程工具日志，输出精简、可审计的 <code>md26-v1</code> JSON 摘要——绝不导出对话正文、提示词、代码或文件路径。</p>
+  <p>扫描本机九类主流 AI 编程工具日志，输出精简、可审计的 <code>md26-v1</code> JSON 摘要——绝不导出对话正文、提示词、代码或文件路径。</p>
   <p>
     <a href="README.md">English</a>
     · <a href="https://modeldial.com/wrapped/2026">ModelDial 2026 年度档案</a>
@@ -110,7 +110,7 @@ npx @modeldial/wrapped --copy --verbose
 | --- | --- | --- |
 | `--year <YYYY>` | `2026` | 统计年份（`1970`–`9999`）。 |
 | `--tz <IANA>` | 系统本地时区 | 合法的 `Intl` IANA 时区（如 `Asia/Shanghai`、`America/Los_Angeles`、`UTC`）。 |
-| `--sources <csv>` | 全部 7 个来源 | 逗号分隔的来源子集：`codex,claude-code,antigravity,grok,gemini-cli,opencode,openclaw`。 |
+| `--sources <csv>` | 全部 9 个来源 | 逗号分隔的来源子集：`codex,claude-code,antigravity,grok,gemini-cli,opencode,openclaw,pi,omp`。 |
 | `--json` | 关闭 | 直接向 stdout 输出原始 `md26-v1` JSON（不含 `MD26` 围栏）。 |
 | `--out <file>` | 无 | 同时以 `0600` 权限写出原始 `md26-v1` JSON 到本地文件。 |
 | `--copy` | 关闭 | 同时复制原始 JSON 到系统剪贴板（`pbcopy`／`wl-copy`／`xclip`／`clip.exe`）。 |
@@ -131,6 +131,8 @@ npx @modeldial/wrapped --copy --verbose
 | `gemini-cli` | `~/.gemini/tmp/*/chats/*.json` 与 `*.jsonl` |
 | `opencode` | `~/.local/share/opencode/opencode.db` 与旧版 `storage/message/*.json` |
 | `openclaw` | `~/.openclaw/agents/**/sessions/*.jsonl`（含 `.jsonl.reset.*`、`.jsonl.deleted.*` 存档） |
+| `pi` | `~/.pi/agent/sessions/**/*.jsonl`（凡带 `session` 头的文件均计入；`PI_CODING_AGENT_DIR`、`PI_CODING_AGENT_SESSION_DIR` 可追加自定义位置） |
+| `omp` | `~/.omp/agent/sessions/**/*.jsonl` 与 `~/.omp/profiles/*/agent/sessions/**/*.jsonl`（凡带 `session` 头的文件均计入，包括嵌套子会话；`changes.jsonl` 无会话头，跳过） |
 
 不存在的数据源正常跳过；报告仅包含目标年份截至 `asOf` 且 Token 数为正的来源与模型。
 
@@ -144,6 +146,7 @@ npx @modeldial/wrapped --copy --verbose
 - **Claude Code**：按消息与请求标识合并流式分块并保留各桶高水位；跨文件无 `requestId` 的响应链通过并查集合并，同时保持显式不同 `requestId` 的独立统计。
 - **Antigravity**：转写日志三桶原生互斥；双源去重优先使用主响应 ID（不会将仅共享 `request_id` 的独立响应误合并），匿名步骤采用单次可消费槽位池以保留同步骤真实重试；protobuf 元数据保留重试并剔除单份主请求镜像，输出包含推理。
 - **Grok、Gemini CLI、OpenCode、OpenClaw**：Grok 按全局 `eventId`（而非 `promptId`）去重；Gemini、OpenCode、OpenClaw 借助显式总量区分历史输入格式及独立／已包含推理，未分类余量归入 `output`。
+- **Pi 与 OMP**：两者共用同一种 JSONL 会话格式，`message.usage` 四桶互斥。条目以 8 位十六进制短 id 加时间戳作为身份：Fork 会话逐字复制祖先条目时能去重，而不相关条目撞 id 时仍保持独立。OMP 的 `model_usage` 辅助调用（标题、记忆、评审顾问等）以独立键空间计入。嵌套的真实子会话计入；`changes.jsonl` 无会话头，忽略。若显式总量大于四桶之和，余量归入 `output`（单独上报的推理）。
 - **模型归一化与隐私脱敏**：剥离已知供应商前缀（如 `openai/`、`anthropic/`、`google/`、`openrouter/...`）；保留合法冒号模型别名（如 `gpt-x:fast`、`o3:high`、`qwen3:32b`、`llama3.2:latest`、`anthropic.claude-3-5-sonnet-20241022-v2:0`）；盘符／空标签（`x:`、`C:`、`c:\foo`）、邮箱与本地路径统一归为 `unknown`。凡包含内网主机名、域名、`localhost`、IPv4 或 IPv6（含端口、括号及 `route:` 等多段冒号前后缀）的别名，在全部输出字段中确定性脱敏为 `private-model-<12hex>`（SHA-256 前 48 位，归入 `other`），若同报告内发生哈希碰撞则稳定追加 `-2`、`-3` 后缀以防合并。
 
 ## `md26-v1` 协议要点

@@ -1,7 +1,7 @@
 <div align="center">
   <h1>@modeldial/wrapped</h1>
   <p><strong>Local-first, read-only CLI for annual AI coding agent usage summaries.</strong></p>
-  <p>Scan seven local AI coding tools and emit a compact, auditable <code>md26-v1</code> JSON report — without exporting conversation bodies, prompts, code, or file paths.</p>
+  <p>Scan nine local AI coding tools and emit a compact, auditable <code>md26-v1</code> JSON report — without exporting conversation bodies, prompts, code, or file paths.</p>
   <p>
     <a href="README.zh-CN.md">简体中文</a>
     · <a href="https://modeldial.com/en/wrapped/2026">ModelDial 2026 Wrapped</a>
@@ -110,7 +110,7 @@ Each `daily` row is `[dayOfYear, openai, grok, gemini, claude, other]` with zero
 | --- | --- | --- |
 | `--year <YYYY>` | `2026` | Calendar year to report (`1970`–`9999`). |
 | `--tz <IANA>` | System local zone | Valid `Intl`-supported IANA timezone (e.g. `Asia/Shanghai`, `America/Los_Angeles`, `UTC`). |
-| `--sources <csv>` | All 7 sources | Comma-separated subset: `codex,claude-code,antigravity,grok,gemini-cli,opencode,openclaw`. |
+| `--sources <csv>` | All 9 sources | Comma-separated subset: `codex,claude-code,antigravity,grok,gemini-cli,opencode,openclaw,pi,omp`. |
 | `--json` | Off | Emit raw `md26-v1` JSON to stdout instead of a fenced `MD26` block. |
 | `--out <file>` | None | Write raw `md26-v1` JSON to a local file (`0600`). |
 | `--copy` | Off | Copy raw `md26-v1` JSON to the system clipboard (`pbcopy` / `wl-copy` / `xclip` / `clip.exe`). |
@@ -131,6 +131,8 @@ Coverage-impacting warnings (unreadable directories/files, malformed JSONL recor
 | `gemini-cli` | `~/.gemini/tmp/*/chats/*.json` and `*.jsonl` |
 | `opencode` | `~/.local/share/opencode/opencode.db` and legacy `storage/message/*.json` |
 | `openclaw` | `~/.openclaw/agents/**/sessions/*.jsonl` (including `.jsonl.reset.*` and `.jsonl.deleted.*` archives) |
+| `pi` | `~/.pi/agent/sessions/**/*.jsonl` (every file with a `session` header; `PI_CODING_AGENT_DIR` and `PI_CODING_AGENT_SESSION_DIR` add custom locations) |
+| `omp` | `~/.omp/agent/sessions/**/*.jsonl` and `~/.omp/profiles/*/agent/sessions/**/*.jsonl` (every file with a `session` header, including nested sub-sessions; `changes.jsonl` has no header and is skipped) |
 
 Missing directories are normal and silently skipped. Only sources and models with positive tokens in the selected year (up to `asOf`) appear in the report.
 
@@ -144,6 +146,7 @@ Missing directories are normal and silently skipped. Only sources and models wit
 - **Claude Code**: Deduplicates streaming chunks by message/request identity (retaining high-water bucket marks) and links cross-file requestless response chains via union-find while keeping distinct explicit `requestId`s separate.
 - **Antigravity**: Keeps disjoint transcript buckets intact; deduplicates transcript vs. SQLite by primary response ID (never merging distinct responses that only share a `request_id`); uses single-use anonymous step slots so retries on the same step are preserved; excludes mirrored primary attempts in protobuf retry metadata while preserving output inclusive of reasoning.
 - **Grok, Gemini CLI, OpenCode, OpenClaw**: Uses global Grok `eventId`s (not `promptId`), disambiguates inclusive vs. exclusive input and separate vs. inclusive reasoning using explicit totals, and attributes any unclassified total remainder to `output`.
+- **Pi and OMP**: Both share one JSONL session format with disjoint `message.usage` buckets. Entries are identified by a short 8-hex id plus their timestamp, so forked sessions that copy ancestor entries verbatim deduplicate while unrelated entries that collide on id stay separate. OMP's `model_usage` side calls (titles, memory, review advisors) are counted under a separate key namespace. Real nested sub-sessions count; `changes.jsonl` has no session header and is ignored. If an explicit total exceeds the four buckets, the remainder is attributed to `output` (separately reported reasoning).
 - **Model normalization & privacy redaction**: Strips recognized provider prefixes (`openai/`, `anthropic/`, `google/`, `gemini/`, `vertex_ai/`, `xai/`, `openrouter/...`). Preserves legitimate colon aliases (`gpt-x:fast`, `o3:high`, `qwen3:32b`, `llama3.2:latest`, `anthropic.claude-3-5-sonnet-20241022-v2:0`). Replaces drive/empty labels (`x:`, `C:`, `c:\foo`), emails, and local paths with `unknown`. Redacts any host-like alias — internal domains, FQDNs, `localhost`, IPv4, and IPv6 (including port, route, or bracketed prefixes/suffixes) — into deterministic `private-model-<12hex>` labels (48-bit SHA-256) in the `other` family across every output field, appending stable `-2`, `-3` suffixes if a report-local collision ever occurs.
 
 ## `md26-v1` Contract Details
