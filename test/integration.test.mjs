@@ -23,7 +23,7 @@ async function json(root, path, data, lines = true) {
 }
 const codex = (id, n) => [{ type: 'session_meta', timestamp: when, payload: { id } }, { type: 'turn_context', payload: { model: 'gpt-fixture' } }, { type: 'event_msg', timestamp: when, payload: { type: 'token_count', info: { total_token_usage: { input_tokens: n, cached_input_tokens: 20, output_tokens: 10, reasoning_output_tokens: 5 } } } }];
 
-test('seven source discovery is read-only and operates on synthetic stores only', async t => {
+test('nine source discovery is read-only and operates on synthetic stores only', async t => {
   const root = await fixture(t);
   await json(root, '.codex/sessions/current.jsonl', codex('current', 100));
   await json(root, '.codex/archived_sessions/archived.jsonl', codex('archived', 200));
@@ -40,15 +40,31 @@ test('seven source discovery is read-only and operates on synthetic stores only'
   await json(root, '.openclaw/agents/agent/sessions/session.jsonl', claw);
   await json(root, '.openclaw/agents/agent/sessions/session.jsonl.reset.synthetic', claw);
   await json(root, '.openclaw/agents/agent/sessions/session.trajectory.jsonl', [{ type: 'model.completed', content: 'SYNTHETIC_BODY' }]);
+  const piMessage = (id, stamp, usage) => ({ type: 'message', id, timestamp: stamp, message: { role: 'assistant', model: 'gpt-fixture', content: [{ type: 'text', text: 'SYNTHETIC_BODY' }], usage } });
+  const piUsage = { input: 10, output: 4, cacheRead: 20, cacheWrite: 0, totalTokens: 34 };
+  const piSession = id => [{ type: 'session', version: 3, id, timestamp: when, cwd: 'SYNTHETIC_BODY' }, { type: 'model_change', id: 'change', timestamp: when, modelId: 'gpt-fixture' }, piMessage('pi-entry', when, piUsage)];
+  await json(root, '.pi/agent/sessions/project/session.jsonl', piSession('pi-session'));
+  const ompSession = id => [{ type: 'title', v: 1, title: 'SYNTHETIC_BODY' }, { type: 'session', version: 3, id, timestamp: when }, piMessage('omp-entry', when, { input: 5, output: 3, cacheRead: 6, cacheWrite: 0, totalTokens: 14 }), { type: 'model_usage', id: 'omp-entry', timestamp: when, role: 'judge', purpose: 'title', model: 'gpt-fixture', usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0, totalTokens: 2 } }];
+  // OMP copies ancestor entries verbatim into forked sessions and stores real
+  // sub-sessions in nested folders of a session; changes.jsonl has no header.
+  await json(root, '.omp/agent/sessions/project/session.jsonl', ompSession('omp-session'));
+  await json(root, '.omp/agent/sessions/project/child/DelegatedTask.jsonl', [{ type: 'title', v: 1, title: 'SYNTHETIC_BODY' }, { type: 'session', version: 3, id: 'omp-child', timestamp: when, parentSession: '/private/placeholder' }, piMessage('omp-child-entry', when, { input: 7, output: 1, cacheRead: 0, cacheWrite: 0, totalTokens: 8 })]);
+  await json(root, '.omp/agent/sessions/project/session/changes.jsonl', [{ type: 'change', path: '/private/placeholder', after: 'SYNTHETIC_BODY' }]);
+  await json(root, '.omp/profiles/alt/agent/sessions/project/profile.jsonl', [{ type: 'session', version: 3, id: 'omp-profile', timestamp: when }, piMessage('profile-entry', when, { input: 4, output: 1, cacheRead: 0, cacheWrite: 0, totalTokens: 5 })]);
   const before = await stat(join(root, '.codex/sessions/current.jsonl'));
   const result = await scan({ home: root, env: { CODEX_HOME: join(root, 'custom-codex') }, workers: 2 });
   const report = buildReport(result.records, { year: 2026, tz: 'UTC', now: new Date('2027-01-01') });
-  assert.equal(report.agentsCount, 7); assert.deepEqual(report.sources, ['antigravity', 'claude-code', 'codex', 'gemini-cli', 'grok', 'openclaw', 'opencode']);
-  assert.equal(report.totals.tokens, 370 + 34 + 28 + 45 + 26 + 26 + 33);
+  assert.equal(report.agentsCount, 9); assert.deepEqual(report.sources, ['antigravity', 'claude-code', 'codex', 'gemini-cli', 'grok', 'omp', 'openclaw', 'opencode', 'pi']);
+  assert.equal(report.totals.tokens, 370 + 34 + 28 + 45 + 26 + 26 + 33 + 34 + 14 + 2 + 8 + 5);
   const after = await stat(join(root, '.codex/sessions/current.jsonl'));
   assert.equal(before.mtimeMs, after.mtimeMs); assert.equal(before.size, after.size);
   assert.equal(JSON.stringify(report).includes('SYNTHETIC_BODY'), false);
   assert.equal(result.stats.codex.files, 3); assert.equal(result.stats.openclaw.records, 1);
+  assert.equal(result.stats.pi.files, 1); assert.equal(result.stats.pi.records, 1); assert.equal(result.stats.pi.tokens, 34);
+  // The fork copy, nested sub-session, and profile session each count once;
+  // the duplicated model_usage entry (same id and timestamp) counts once too.
+  assert.equal(result.stats.omp.files, 4); assert.equal(result.stats.omp.records, 4); assert.equal(result.stats.omp.tokens, 14 + 2 + 8 + 5);
+  assert.equal(JSON.stringify(result.records).includes('placeholder'), false);
 });
 
 test('empty roots and unknown optional SQLite availability do not invent usage', async t => {

@@ -5,7 +5,7 @@ import { walk, readLines } from './io.js';
 import { parseMetadata } from './metadata.js';
 import { scanCodexFiles } from './pool.js';
 import { reconcileCodex } from './codex.js';
-import { AntigravityIndex, ClaudeParser, antigravityIds, antigravityRecord, geminiRecords, grokRecords, openClawRecord, openCodeRecord, retainHighest } from './parsers.js';
+import { AntigravityIndex, ClaudeParser, antigravityIds, antigravityRecord, geminiRecords, grokRecords, openClawRecord, openCodeRecord, piRecord, retainHighest } from './parsers.js';
 import { readAntigravityDatabase, readOpenCodeDatabase, warning } from './sqlite.js';
 import { SOURCES, tokenSum, type ScanResult, type Source, type SourceStats, type UsageRecord } from './types.js';
 
@@ -117,6 +117,34 @@ export async function scan(options: ScanOptions = {}): Promise<ScanResult> {
           if (d.type === 'session' && d.id) session = d.id;
           if (d.type === 'model_change') model = d.modelId ?? d.model;
           retainHighest(out, openClawRecord(d, session, model));
+        });
+      }
+    } else if (source === 'pi' || source === 'omp') {
+      // Pi keeps sessions under ~/.pi/agent/sessions; PI_CODING_AGENT_DIR
+      // relocates that agent directory and PI_CODING_AGENT_SESSION_DIR moves
+      // only the session folder. OMP is a fork of Pi with the same JSONL
+      // format under ~/.omp/agent, and named profiles (OMP_PROFILE) live at
+      // ~/.omp/profiles/<name>/agent. OMP also reads PI_CODING_AGENT_DIR, but
+      // only its own default roots are scanned so a shared variable can never
+      // count the same store twice. Both agents keep real sub-sessions
+      // (delegated tasks, review advisors) in nested session folders, so every
+      // file declaring a "session" header is a session; OMP's per-session
+      // changes.jsonl has no header and is therefore ignored.
+      const isPi = source === 'pi';
+      const directories = isPi
+        ? [join(home, '.pi', 'agent', 'sessions')]
+        : [join(home, '.omp', 'agent', 'sessions'), join(home, '.omp', 'profiles')];
+      if (isPi) {
+        if (env.PI_CODING_AGENT_DIR) directories.push(/[/\\]sessions$/.test(env.PI_CODING_AGENT_DIR) ? env.PI_CODING_AGENT_DIR : join(env.PI_CODING_AGENT_DIR, 'sessions'));
+        if (env.PI_CODING_AGENT_SESSION_DIR) directories.push(env.PI_CODING_AGENT_SESSION_DIR);
+      }
+      const paths = (await files(source, roots(directories), jsonl)); s.files = paths.length;
+      for (const path of paths) {
+        let model: string | undefined; let declared = false;
+        await lines(path, s, d => {
+          if (d.type === 'session') declared = true;
+          if (d.type === 'model_change') model = d.modelId ?? d.model ?? model;
+          if (declared) retainHighest(out, piRecord(source, d, model));
         });
       }
     }
