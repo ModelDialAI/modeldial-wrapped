@@ -1,4 +1,4 @@
-export const SOURCES = ['codex', 'claude-code', 'antigravity', 'gemini-cli', 'grok', 'opencode', 'openclaw'] as const;
+export const SOURCES = ['codex', 'claude-code', 'antigravity', 'gemini-cli', 'grok', 'opencode', 'openclaw', 'codebuddy', 'cursor', 'kiro', 'kiro-crew', 'dsh'] as const;
 export type Source = typeof SOURCES[number];
 export const FAMILIES = ['openai', 'grok', 'gemini', 'claude', 'other'] as const;
 export type Family = typeof FAMILIES[number];

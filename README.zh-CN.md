@@ -1,7 +1,7 @@
 <div align="center">
   <h1>@modeldial/wrapped</h1>
   <p><strong>本地优先、只读运行的 AI 编程 Agent 年度用量汇总 CLI。</strong></p>
-  <p>扫描本机七类主流 AI 编程工具日志，输出精简、可审计的 <code>md26-v1</code> JSON 摘要——绝不导出对话正文、提示词、代码或文件路径。</p>
+  <p>扫描本机 AI 编程工具日志，输出精简、可审计的 <code>md26-v1</code> JSON 摘要——绝不导出对话正文、提示词、代码或文件路径。</p>
   <p>
     <a href="README.md">English</a>
     · <a href="https://modeldial.com/wrapped/2026">ModelDial 2026 年度档案</a>
@@ -110,7 +110,7 @@ npx @modeldial/wrapped --copy --verbose
 | --- | --- | --- |
 | `--year <YYYY>` | `2026` | 统计年份（`1970`–`9999`）。 |
 | `--tz <IANA>` | 系统本地时区 | 合法的 `Intl` IANA 时区（如 `Asia/Shanghai`、`America/Los_Angeles`、`UTC`）。 |
-| `--sources <csv>` | 全部 7 个来源 | 逗号分隔的来源子集：`codex,claude-code,antigravity,grok,gemini-cli,opencode,openclaw`。 |
+| `--sources <csv>` | 全部来源 | 逗号分隔的来源子集：`codex,claude-code,antigravity,grok,gemini-cli,opencode,openclaw,codebuddy,cursor,kiro,kiro-crew,dsh`。 |
 | `--json` | 关闭 | 直接向 stdout 输出原始 `md26-v1` JSON（不含 `MD26` 围栏）。 |
 | `--out <file>` | 无 | 同时以 `0600` 权限写出原始 `md26-v1` JSON 到本地文件。 |
 | `--copy` | 关闭 | 同时复制原始 JSON 到系统剪贴板（`pbcopy`／`wl-copy`／`xclip`／`clip.exe`）。 |
@@ -131,6 +131,11 @@ npx @modeldial/wrapped --copy --verbose
 | `gemini-cli` | `~/.gemini/tmp/*/chats/*.json` 与 `*.jsonl` |
 | `opencode` | `~/.local/share/opencode/opencode.db` 与旧版 `storage/message/*.json` |
 | `openclaw` | `~/.openclaw/agents/**/sessions/*.jsonl`（含 `.jsonl.reset.*`、`.jsonl.deleted.*` 存档） |
+| `codebuddy` | `~/.codebuddy/projects/**/*.jsonl` 下的 CLI 项目日志。IDE 扩展诊断日志暂未覆盖。 |
+| `cursor` | 在 `CURSOR_USAGE_CSV` 指定本地已有的 Cursor 用量 CSV。扫描过程无需登录或下载数据。 |
+| `kiro` | `~/.kiro/sessions/cli/**/*.json` 中明确记录的输入和输出 Token。IDE 上下文占比和 CLI SQLite 暂未覆盖。 |
+| `kiro-crew` | `~/.kiro/crew/usage/tokens/` 或 `KIROCREW_HOME` 下 KAS 后端按日保存的用量记录。默认目录无记录时读取旧版 `~/.kirocrew`。排除其他后端记录，避免与其原生日志重复计数。 |
+| `dsh` | `~/.dsh/sessions` 或 `DSH_HOME` 下的 DeepSeek Harness JSONL 和 `.jsonl.zstd`，每个会话按最新一代日志统计，跳过 fork 继承历史。 |
 
 不存在的数据源正常跳过；报告仅包含目标年份截至 `asOf` 且 Token 数为正的来源与模型。
 

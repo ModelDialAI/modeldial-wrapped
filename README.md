@@ -1,7 +1,7 @@
 <div align="center">
   <h1>@modeldial/wrapped</h1>
   <p><strong>Local-first, read-only CLI for annual AI coding agent usage summaries.</strong></p>
-  <p>Scan seven local AI coding tools and emit a compact, auditable <code>md26-v1</code> JSON report — without exporting conversation bodies, prompts, code, or file paths.</p>
+  <p>Scan local AI coding tools and emit a compact, auditable <code>md26-v1</code> JSON report — without exporting conversation bodies, prompts, code, or file paths.</p>
   <p>
     <a href="README.zh-CN.md">简体中文</a>
     · <a href="https://modeldial.com/en/wrapped/2026">ModelDial 2026 Wrapped</a>
@@ -110,7 +110,7 @@ Each `daily` row is `[dayOfYear, openai, grok, gemini, claude, other]` with zero
 | --- | --- | --- |
 | `--year <YYYY>` | `2026` | Calendar year to report (`1970`–`9999`). |
 | `--tz <IANA>` | System local zone | Valid `Intl`-supported IANA timezone (e.g. `Asia/Shanghai`, `America/Los_Angeles`, `UTC`). |
-| `--sources <csv>` | All 7 sources | Comma-separated subset: `codex,claude-code,antigravity,grok,gemini-cli,opencode,openclaw`. |
+| `--sources <csv>` | All sources | Comma-separated subset: `codex,claude-code,antigravity,grok,gemini-cli,opencode,openclaw,codebuddy,cursor,kiro,kiro-crew,dsh`. |
 | `--json` | Off | Emit raw `md26-v1` JSON to stdout instead of a fenced `MD26` block. |
 | `--out <file>` | None | Write raw `md26-v1` JSON to a local file (`0600`). |
 | `--copy` | Off | Copy raw `md26-v1` JSON to the system clipboard (`pbcopy` / `wl-copy` / `xclip` / `clip.exe`). |
@@ -131,6 +131,11 @@ Coverage-impacting warnings (unreadable directories/files, malformed JSONL recor
 | `gemini-cli` | `~/.gemini/tmp/*/chats/*.json` and `*.jsonl` |
 | `opencode` | `~/.local/share/opencode/opencode.db` and legacy `storage/message/*.json` |
 | `openclaw` | `~/.openclaw/agents/**/sessions/*.jsonl` (including `.jsonl.reset.*` and `.jsonl.deleted.*` archives) |
+| `codebuddy` | CodeBuddy CLI project logs under `~/.codebuddy/projects/**/*.jsonl`. IDE extension diagnostic logs are outside this adapter's coverage. |
+| `cursor` | A previously exported Cursor usage CSV at the local path in `CURSOR_USAGE_CSV`. The CLI does not sign in or download usage. |
+| `kiro` | `~/.kiro/sessions/cli/**/*.json` session snapshots with explicit input and output token counters. IDE context percentages and CLI SQLite stores are outside this adapter's coverage. |
+| `kiro-crew` | Daily token records for the KAS harness under `~/.kiro/crew/usage/tokens/` or `KIROCREW_HOME`. Older `~/.kirocrew` stores are used when there are no shards at the default location. Other harnesses are excluded to avoid duplicating their native logs. |
+| `dsh` | DeepSeek Harness JSONL and `.jsonl.zstd` session logs under `~/.dsh/sessions` or `DSH_HOME`. Reads the newest generation and excludes inherited fork history. |
 
 Missing directories are normal and silently skipped. Only sources and models with positive tokens in the selected year (up to `asOf`) appear in the report.
 
