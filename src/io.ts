@@ -28,7 +28,7 @@ export async function walk(root: string, accept: (name: string) => boolean): Pro
 }
 
 async function* decoded(path: string, force?: 'js' | 'system'): AsyncGenerator<Buffer> {
-  if (!path.endsWith('.zst')) { yield* createReadStream(path, { highWaterMark: 1024 * 1024 }); return; }
+  if (!/\.zst(?:d)?$/.test(path)) { yield* createReadStream(path, { highWaterMark: 1024 * 1024 }); return; }
   const zstd = (zlib as any).createZstdDecompress;
   if (zstd && !force) {
     const file = createReadStream(path, { highWaterMark: 4 * 1024 * 1024 });

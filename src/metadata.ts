@@ -14,14 +14,22 @@ params update _meta eventId promptId agentTimestampMs sessionUpdate modelUsage c
 step_index idx trajectory_id cascade_id time created completed status kind data stats result models
 prompt candidates cached cached_tokens thoughts thoughts_tokens reasoning_tokens tool tool_tokens
 prompt_tokens candidates_tokens compaction_response_id thread_token_usage thread_settings
-output_tokens_details cache_creation ephemeral_5m_input_tokens ephemeral_1h_input_tokens`.split(/\s+/));
+output_tokens_details cache_creation ephemeral_5m_input_tokens ephemeral_1h_input_tokens
+providerData rawUsage requestModelId messageId completion_tokens prompt_cache_hit_tokens prompt_cache_write_tokens
+cachedMissTokens cacheTokens cachedWriteTokens session_state conversation_metadata user_turn_metadatas rts_model_state model_info
+input_token_count output_token_count end_timestamp seq isSeeded header config stream chunk cacheReadTokens cacheWriteTokens
+_type ts harness cache_create cache_read`.split(/\s+/));
 const numericFields = new Set(`input_tokens cached_input_tokens cache_write_input_tokens cache_creation_tokens cache_creation_input_tokens
 cache_read_input_tokens output_tokens reasoning_output_tokens total_tokens input output cacheRead cacheWrite cache_read_tokens cache_write_tokens
 reasoning total read write prompt candidates cached cached_tokens thoughts thoughts_tokens reasoning_tokens tool tool_tokens
 prompt_tokens candidates_tokens promptTokenCount cachedContentTokenCount candidatesTokenCount thoughtsTokenCount toolUsePromptTokenCount totalTokenCount
-inputTokens outputTokens cachedReadTokens cacheCreationTokens reasoningTokens totalTokens ephemeral_5m_input_tokens ephemeral_1h_input_tokens`.split(/\s+/));
+inputTokens outputTokens cachedReadTokens cacheCreationTokens reasoningTokens totalTokens ephemeral_5m_input_tokens ephemeral_1h_input_tokens
+completion_tokens prompt_cache_hit_tokens prompt_cache_write_tokens cachedMissTokens cacheTokens cachedWriteTokens
+input_token_count output_token_count seq cacheReadTokens cacheWriteTokens cache_create cache_read`.split(/\s+/));
 const objects = new Set(`message payload info usage usageMetadata tokens total_token_usage last_token_usage params update _meta subagent
-thread_spawn history_base cache time stats result data modelUsage models output_tokens_details cache_creation thread_token_usage thread_settings`.split(/\s+/));
+thread_spawn history_base cache stats result data modelUsage models output_tokens_details cache_creation thread_token_usage thread_settings
+providerData rawUsage session_state conversation_metadata rts_model_state model_info header config chunk`.split(/\s+/));
+const arrays = new Set(['messages', 'stream', 'user_turn_metadatas']);
 
 export function parseMetadata(text: string): any {
   let i = 0;
@@ -76,8 +84,9 @@ export function parseMetadata(text: string): any {
         ws(); if (text[i++] !== ':') throw new Error('Malformed metadata JSON');
         ws();
         const supportedType = !(numericFields.has(key) && !/[-0-9]/.test(text[i]))
-          && !(objects.has(key) && text[i] !== '{') && !(key === 'messages' && text[i] !== '[');
-        if ((dynamic || fields.has(key)) && supportedType) out[key] = value(key === 'modelUsage' || key === 'models', depth + 1, key === 'messages');
+          && !(objects.has(key) && text[i] !== '{') && !(arrays.has(key) && text[i] !== '[')
+          && !(key === 'time' && !/[{0-9]/.test(text[i]));
+        if ((dynamic || fields.has(key)) && supportedType) out[key] = value(key === 'modelUsage' || key === 'models', depth + 1, arrays.has(key));
         else skip();
         ws();
         if (text[i] !== ',') break;

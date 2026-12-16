@@ -7,6 +7,7 @@ import { scanCodexFiles } from './pool.js';
 import { reconcileCodex } from './codex.js';
 import { AntigravityIndex, ClaudeParser, antigravityIds, antigravityRecord, geminiRecords, grokRecords, openClawRecord, openCodeRecord, retainHighest } from './parsers.js';
 import { readAntigravityDatabase, readOpenCodeDatabase, warning } from './sqlite.js';
+import { codeBuddyUsage, cursorUsage, dshSessionFile, DshSession, kiroCrewUsage, kiroUsage, latestDshSessions } from './local-usage.js';
 import { SOURCES, tokenSum, type ScanResult, type Source, type SourceStats, type UsageRecord } from './types.js';
 
 export interface ScanOptions {
@@ -118,6 +119,48 @@ export async function scan(options: ScanOptions = {}): Promise<ScanResult> {
           if (d.type === 'model_change') model = d.modelId ?? d.model;
           retainHighest(out, openClawRecord(d, session, model));
         });
+      }
+    } else if (source === 'codebuddy') {
+      const paths = await files(source, [join(home, '.codebuddy', 'projects')], jsonl);
+      s.files = paths.length;
+      for (const path of paths) await lines(path, s, d => retainHighest(out, codeBuddyUsage(d, basename(path, '.jsonl'))));
+    } else if (source === 'cursor') {
+      if (env.CURSOR_USAGE_CSV) {
+        s.files = 1;
+        try {
+          const csv = await readFile(env.CURSOR_USAGE_CSV, 'utf8');
+          for (const r of cursorUsage(csv)) out.set(r.key, r);
+        } catch { s.skipped++; warning(s, 'cursor-export-unreadable'); }
+      }
+    } else if (source === 'kiro') {
+      const paths = await files(source, [join(home, '.kiro', 'sessions', 'cli')], n => n.endsWith('.json'));
+      s.files = paths.length;
+      for (const path of paths) {
+        try {
+          const data = parseMetadata(await readFile(path, 'utf8'));
+          const usage = kiroUsage(data, path);
+          if (!usage.length) warning(s, 'kiro-no-exact-usage');
+          for (const r of usage) retainHighest(out, r);
+        } catch { s.malformed++; }
+      }
+    } else if (source === 'kiro-crew') {
+      const root = env.KIROCREW_HOME ?? join(home, '.kiro', 'crew');
+      const daily = (name: string) => /^\d{4}-\d{2}-\d{2}\.jsonl$/.test(name);
+      let paths = await files(source, [join(root, 'usage', 'tokens')], daily);
+      if (!paths.length && !env.KIROCREW_HOME) paths = await files(source, [join(home, '.kirocrew', 'usage', 'tokens')], daily);
+      s.files = paths.length;
+      for (const path of paths) {
+        let index = 0;
+        await lines(path, s, d => retainHighest(out, kiroCrewUsage(d, `${basename(path)}:${index++}`)));
+      }
+    } else if (source === 'dsh') {
+      const directories = roots([env.DSH_HOME, join(home, '.dsh')]).map(root => join(root, 'sessions'));
+      const paths = latestDshSessions(await files(source, directories, n => dshSessionFile.test(n)));
+      s.files = paths.length;
+      for (const path of paths) {
+        const session = new DshSession(path);
+        await lines(path, s, d => retainHighest(out, session.observe(d)));
+        if (session.awaitingSeedEnd) warning(s, 'dsh-seed-boundary-missing');
       }
     }
     const result = [...out.values()]; s.records = result.length; s.tokens = result.reduce((n, r) => n + tokenSum(r), 0);

@@ -74,7 +74,8 @@ export function coverageNotice(source: Source, stats: SourceStats): string | und
   if (stats.skipped > 0) issues.push(`${stats.skipped} files skipped`);
   if (stats.malformed > 0) issues.push(`${stats.malformed} malformed records`);
   for (const key of ['directory-unreadable', 'fork-parent-missing', 'fork-boundary-unresolved',
-    'generation-timestamp-missing', 'protobuf-metadata-skipped', 'sqlite-unavailable', 'sqlite-read-failed', 'sqlite-unsupported-schema']) {
+    'generation-timestamp-missing', 'protobuf-metadata-skipped', 'sqlite-unavailable', 'sqlite-read-failed', 'sqlite-unsupported-schema',
+    'cursor-export-unreadable', 'kiro-no-exact-usage', 'dsh-seed-boundary-missing']) {
     if (stats.warnings[key] > 0) issues.push(`${key}=${stats.warnings[key]}`);
   }
   return issues.length ? `${source}: ${stats.records} records found; partial scan coverage (${issues.join(', ')})\n` : undefined;

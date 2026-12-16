@@ -23,6 +23,53 @@ async function json(root, path, data, lines = true) {
 }
 const codex = (id, n) => [{ type: 'session_meta', timestamp: when, payload: { id } }, { type: 'turn_context', payload: { model: 'gpt-fixture' } }, { type: 'event_msg', timestamp: when, payload: { type: 'token_count', info: { total_token_usage: { input_tokens: n, cached_input_tokens: 20, output_tokens: 10, reasoning_output_tokens: 5 } } } }];
 
+test('local usage adapters preserve exact buckets and exclude conversation data', async t => {
+  const root = await fixture(t);
+  const time = Date.parse(when);
+  const secret = 'SYNTHETIC_PRIVATE_CONVERSATION';
+  await json(root, '.codebuddy/projects/project/session.jsonl', [{
+    type: 'message', role: 'assistant', timestamp: time, id: 'msg',
+    providerData: { model: 'gpt-test' }, message: { content: secret, usage: {
+      input_tokens: 30, cache_read_input_tokens: 20, output_tokens: 4, total_tokens: 34,
+    } },
+  }]);
+  const exportPath = join(root, 'usage.csv');
+  await writeFile(exportPath, `Date,Cloud Agent ID,Model,Input (w/ Cache Write),Input (w/o Cache Write),Cache Read,Output Tokens\n"${when}","${secret},x",gpt-cursor,12,7,20,3\n`);
+  await json(root, '.kiro/sessions/cli/one.json', { session_state: {
+    rts_model_state: { model_info: { model_id: 'claude-kiro' } },
+    conversation_metadata: { user_turn_metadatas: [
+      { input_token_count: 19, output_token_count: 6, end_timestamp: time },
+      { context_usage_percentage: 30, response_size: 200, end_timestamp: time },
+    ] },
+  } }, false);
+  await json(root, '.kiro/crew/usage/tokens/2026-05-01.jsonl', [
+    { _type: 'tokens', harness: 'kas', ts: when, model: 'claude-crew', input: 3, output: 4, cache_create: 5, cache_read: 6, session: secret },
+    { _type: 'tokens', harness: 'codex', ts: when, model: 'gpt-codex', input: 700 },
+  ]);
+  const history = { type: 'assistant/message', seq: 1, time, data: { usage: { inputTokens: 100 } } };
+  await json(root, '.dsh/sessions/project/fork/session.v1.jsonl', [history]);
+  await json(root, '.dsh/sessions/project/fork/session.v4.jsonl', [
+    { type: 'session', id: 'fork', isSeeded: true }, history,
+    { type: 'session/end-seed' },
+    { type: 'request/header', data: { header: { config: { model: 'deepseek-test' } } } },
+    { type: 'assistant/message', seq: 3, time, data: { stream: [
+      { type: 'chunk', chunk: { type: 'usage', usage: { inputTokens: 2 } } },
+      { type: 'chunk', chunk: { type: 'text', text: secret } },
+      { type: 'chunk', chunk: { type: 'usage', usage: { inputTokens: 6, cacheReadTokens: 7, cacheWriteTokens: 8, totalTokens: 30 } } },
+    ] } },
+  ]);
+  const result = await scan({ home: root, env: { CURSOR_USAGE_CSV: exportPath } });
+  const buckets = result.records.map(r => [r.source, r.input, r.cacheRead, r.cacheWrite, r.output]).sort();
+  assert.deepEqual(buckets, [
+    ['codebuddy', 10, 20, 0, 4], ['cursor', 7, 20, 5, 3], ['dsh', 6, 7, 8, 9],
+    ['kiro', 19, 0, 0, 6], ['kiro-crew', 3, 6, 5, 4],
+  ]);
+  assert.equal(result.stats.dsh.files, 1);
+  const report = buildReport(result.records, { year: 2026, tz: 'UTC', now: new Date('2027-01-01') });
+  assert.equal(report.agentsCount, 5);
+  assert.ok(!JSON.stringify(report).includes(secret));
+});
+
 test('seven source discovery is read-only and operates on synthetic stores only', async t => {
   const root = await fixture(t);
   await json(root, '.codex/sessions/current.jsonl', codex('current', 100));
