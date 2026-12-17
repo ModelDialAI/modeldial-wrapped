@@ -1,7 +1,7 @@
 <div align="center">
   <h1>@modeldial/wrapped</h1>
   <p><strong>本地优先、只读运行的 AI 编程 Agent 年度用量汇总 CLI。</strong></p>
-  <p>扫描本机十三类 AI 编程工具日志，输出精简、可审计的 <code>md26-v1</code> JSON 摘要——绝不导出对话正文、提示词、代码或文件路径。</p>
+  <p>扫描本机十五类 AI 编程工具日志，输出精简、可审计的 <code>md26-v1</code> JSON 摘要——绝不导出对话正文、提示词、代码或文件路径。</p>
   <p>
     <a href="README.md">English</a>
     · <a href="https://modeldial.com/wrapped/2026">ModelDial 2026 年度档案</a>
@@ -15,7 +15,7 @@
 
 ## 这是什么
 
-一年下来，开发者的 AI 编程记录往往分散在 Codex、Claude Code、Antigravity、Grok、Gemini CLI、OpenCode、OpenClaw、DSH、Cline、Roo Code、Kilo Code、Kimi CLI 与 Qwen Code 多个本地工具中，各家的日志格式、流式分块、缓存口径以及 fork／重试行为各不相同。
+一年下来，开发者的 AI 编程记录往往分散在 Codex、Claude Code、Antigravity、Grok、Gemini CLI、OpenCode、OpenClaw、DSH、Cline、Roo Code、Kilo Code、Kimi CLI、Kimi Code、ZCode 与 Qwen Code 多个本地工具中，各家的日志格式、流式分块、缓存口径以及 fork／重试行为各不相同。
 
 `@modeldial/wrapped` 以**严格只读**方式扫描这些本地日志，执行确定性的去重与四桶口径归一化，对内网主机名／IP 别名自动脱敏，最终生成一份约 8 KB 的 `md26-v1` JSON 汇总。你可以直接自己留存核对，也可以离线导入 [ModelDial 2026 年度档案](https://modeldial.com/wrapped/2026)，在浏览器本地生成交互式回顾与分享海报。
 
@@ -110,7 +110,7 @@ npx @modeldial/wrapped --copy --verbose
 | --- | --- | --- |
 | `--year <YYYY>` | `2026` | 统计年份（`1970`–`9999`）。 |
 | `--tz <IANA>` | 系统本地时区 | 合法的 `Intl` IANA 时区（如 `Asia/Shanghai`、`America/Los_Angeles`、`UTC`）。 |
-| `--sources <csv>` | 全部 13 个来源 | 逗号分隔的来源子集：`codex,claude-code,antigravity,gemini-cli,grok,opencode,openclaw,dsh,cline,roo-code,kilo-code,kimi-cli,qwen-code`。 |
+| `--sources <csv>` | 全部 15 个来源 | 逗号分隔的来源子集：`codex,claude-code,antigravity,gemini-cli,grok,opencode,openclaw,dsh,cline,roo-code,kilo-code,kimi-cli,qwen-code,zcode,kimi-code`。 |
 | `--json` | 关闭 | 直接向 stdout 输出原始 `md26-v1` JSON（不含 `MD26` 围栏）。 |
 | `--out <file>` | 无 | 同时以 `0600` 权限写出原始 `md26-v1` JSON 到本地文件。 |
 | `--copy` | 关闭 | 同时复制原始 JSON 到系统剪贴板（`pbcopy`／`wl-copy`／`xclip`／`clip.exe`）。 |
@@ -136,7 +136,9 @@ npx @modeldial/wrapped --copy --verbose
 | `roo-code` | 扩展 `rooveterinaryinc.roo-cline/tasks/*/ui_messages.json`；`$HOME/.vscode-mock/global-storage/tasks`（回退 `USERPROFILE` 或系统用户目录）；不扫描 `~/.roo` |
 | `kilo-code` | 扩展 `kilocode.kilo-code/tasks/*/ui_messages.json`；`~/.kilocode/cli/global/tasks`；`$XDG_DATA_HOME/kilo`（默认 `~/.local/share/kilo`） 下 `kilo.db`、`kilo-*.db`、`storage/message/*/*.json`、`storage/part/*/*.json`，以及 `KILO_DB` |
 | `kimi-cli` | `$KIMI_SHARE_DIR/sessions/**/wire.jsonl`（默认 `~/.kimi/sessions`），含 `subagents/<agentID>/wire.jsonl`；环境变量中的 `~` 不自动展开 |
+| `kimi-code` | `$KIMI_CODE_HOME/sessions/**/wire.jsonl`（兼容 `KIMI_CODE_SHARE_DIR`；默认 `~/.kimi-code/sessions`；当前布局为 `agents/<agentID>/wire.jsonl`）；仅读取 `context.append_loop_event` 的 `step.end` 与 `usage.record` 元数据 |
 | `qwen-code` | `QWEN_RUNTIME_DIR`（回退 `QWEN_HOME`，默认 `~/.qwen`） 下 `usage/token-usage-*.jsonl`、`projects/*/chats/*.jsonl`；基础根与运行根下的 `tmp/*/chats/session-*.json` |
+| `zcode` | `$ZCODE_HOME/cli/db/db.sqlite`（默认 `~/.zcode/cli/db/db.sqlite`）或显式 `ZCODE_DB`；只读 SQLite 投影 `model_usage` 表（绝不查询 message／part 正文） |
 
 Cline 系列扩展的应用目录为 macOS 的 `~/Library/Application Support/<app>/User`、Linux 的 `${XDG_CONFIG_HOME || ~/.config}/<app>/User`、Windows 的 `${APPDATA || ~/AppData/Roaming}/<app>/User`。`<app>` 包括 `Code`、`Code - Insiders`、`Cursor`、`Windsurf`、`VSCodium`；同时支持 `globalStorage/<extension>/tasks` 与 `profiles/*/globalStorage/<extension>/tasks`，`VSCODE_APPDATA` 可补充指定应用数据根。Cline SDK 会话根为 `CLINE_SESSION_DATA_DIR`，否则取 `(CLINE_DATA_DIR || (CLINE_DIR || ~/.cline)/data)/sessions`，覆盖主代理、子代理与 `<agentID>__<taskID>.messages.json` 团队任务。Kilo 在三个平台均使用 XDG 数据根，相对 `KILO_DB` 在该根下解析，绝对路径直接使用；其数据与 OpenCode 分开扫描。
 
@@ -157,6 +159,8 @@ Cline 系列扩展的应用目录为 macOS 的 `~/Library/Application Support/<a
 - **Cline SDK**：按 assistant 消息 ID 对主代理、子代理、团队快照去重；从输入中扣除两类缓存，输出中的推理不另加。扣除后为负则记录 `usage-bucket-anomaly` 并跳过。
 - **当前 Kilo**：跨数据库全局按 SQLite v2 > v1 > JSON 优先级去重，并通过带类型校验的 SQLite 标量投影防止非标量正文对象进入内存；已有消息用量覆盖其 part，否则按 `step-finish` ID 在 SQLite／JSON 间去重。结合 total 判断推理是否已包含在输出内。同时排除可解析的 v2 fork 前缀及 `Session.fork()` 生成新 ID 且清零 cost 的复制副本（保留真实免费模型调用及父会话已删后的单份记录）；无法区分时输出 `fork-boundary-unresolved`。零 Token 迁移占位不会遮蔽旧 UI 的真实用量。
 - **Kimi CLI**：逐步累加 `StatusUpdate` 的 `input_other`、缓存读、缓存创建与输出，不加聚合 input／total。按 provider 消息 ID 跨文件去除 fork 复制前缀；无 ID 时保留每个文件／行的步骤。独立子代理文件优先于父级嵌套镜像，子文件缺失才回退嵌套事件。外层 epoch 秒转换为整数毫秒；不从 Agent 名称推断模型。
+- **Kimi Code**：扫描 `sessions/**/` 下各代理的 `wire.jsonl`（当前布局为 `sessions/**/agents/*/`）。`step.end` 事件与 `usage.record` 账本均使用互斥的 `inputOther`、`inputCacheRead`、`inputCacheCreation`、`output` 四桶。turn 作用域的 `usage.record` 与 `step.end` 携带相同的四桶数值，因此按「代理 + 精确四桶 + 最近时间」配对后只计一次；prediction／session 作用域账本与未配对的 `step.end` 或账本条目仍是真实计费调用并保留。模型优先取 `step.end.model`，否则取配对账本条目的模型；两者都缺失的未配对步骤保持 `unknown`。`step.end` 以全局 `messageId`（回退 `uuid`）为键，复制的代理文件不会重复计数；无 ID 的账本条目按文件／行保留。若配对的 `step.end` 时间戳无效，则改用账本时间戳。
+- **ZCode**：通过只读 `node:sqlite` 打开 `db.sqlite`，仅选择 `model_usage` 表的元数据列。ZCode 的 `input_tokens` 是含缓存的供应商口径（`computed_total_tokens = input_tokens + output_tokens`），因此从输入中扣除 `cache_read_input_tokens` 与 `cache_creation_input_tokens`；扣减后为负时输出 `usage-bucket-anomaly`。主键 `id` 对应每一次真实计费尝试（含重试）；缺少 ID 告警 `usage-id-missing`，重复 ID 告警 `usage-id-duplicate`，零 Token 行静默跳过，`started_at` 缺失时回退 `completed_at`。绝不读取 `message`／`part` 正文、提示词或错误文本。
 - **Qwen Code**：主账按 ID 去重，时间取 ISO `timestamp`，输入扣除封顶缓存读，缓存写为零。OpenAI／Responses／Qwen OAuth 与订阅输出已含 thoughts；其他认证类型补加独立 thoughts，存在显式总量时防止重复。旧 JSON 仅读 `qwen` 消息，不另加 tool 第五桶。当前聊天只补严格早于最早主账的前缀，或带未见 execution ID 且严格晚于最新主账的尾段；跳过 system／`ui_telemetry`。
 - **证据缺口**：缺少模型标识时填 `unknown`，不用 Agent 名称冒充模型。异常四桶、不可读文件与未解 fork 边界均保留覆盖率告警。缺少稳定 ID 的任意导出副本无法可靠跨文件去重，不通过正文相似度猜测。
 - **模型归一化与隐私脱敏**：剥离已知供应商前缀（如 `openai/`、`anthropic/`、`google/`、`openrouter/...`、`deepseek/`、`moonshot/`、`moonshotai/`、`kimi/`、`qwen/`、`dashscope/`、`alibaba/`、`zhipu/`、`z-ai/`、`zai/`、`minimax/`、`mistralai/`、`meta-llama/`）；保留合法冒号模型别名（如 `gpt-x:fast`、`o3:high`、`qwen3:32b`、`llama3.2:latest`、`anthropic.claude-3-5-sonnet-20241022-v2:0`）；盘符／空标签（`x:`、`C:`、`c:\foo`）、邮箱与本地路径统一归为 `unknown`。凡包含内网主机名、域名、`localhost`、IPv4 或 IPv6（含端口、括号及 `route:` 等多段冒号前后缀）的别名，在全部输出字段中确定性脱敏为 `private-model-<12hex>`（SHA-256 前 48 位，归入 `other`），若同报告内发生哈希碰撞则稳定追加 `-2`、`-3` 后缀以防合并。
@@ -179,9 +183,9 @@ npm test
 npm pack --dry-run
 ```
 
-测试仅在 `os.tmpdir()` 构造合成样本并在结束后自动清理，运行 `npm test` 绝不读取真实个人日志。覆盖原生／系统／纯 JS 解压、多帧与坏帧、13 源发现、JSON 键序倒置、四桶异常、fork、子代理及跨存储去重。macOS／Linux／Windows 路径规则以合成目录验证，不等于各系统真实安装端到端验收。
+测试仅在 `os.tmpdir()` 构造合成样本并在结束后自动清理，运行 `npm test` 绝不读取真实个人日志。覆盖原生／系统／纯 JS 解压、多帧与坏帧、15 源发现、JSON 键序倒置、四桶异常、fork、子代理及跨存储去重。macOS／Linux／Windows 路径规则以合成目录验证，不等于各系统真实安装端到端验收。
 
-新增适配器以这些固定上游契约为边界：[DSH `5cbf6b8`](https://github.com/deepseek-ai/deepseek-harness/tree/5cbf6b8)、[Cline `df56020`](https://github.com/cline/cline/tree/df56020) 与 [v3.72.0](https://github.com/cline/cline/tree/v3.72.0)、[Roo Code `b867ec9`](https://github.com/RooCodeInc/Roo-Code/tree/b867ec9)、[Kilo `e967b0f`](https://github.com/Kilo-Org/kilocode/tree/e967b0f) 与旧版 `ae046ac`、[Kimi CLI `9ab1286`](https://github.com/MoonshotAI/kimi-cli/tree/9ab1286)、[Qwen Code `0e31c3f`](https://github.com/QwenLM/qwen-code/tree/0e31c3f)／[v0.2.3](https://github.com/QwenLM/qwen-code/tree/v0.2.3)。后续格式变化可能需要更新适配。SQLite 数据源需要 Node 内置 `node:sqlite`；缺失时提示覆盖不足，不把未读取的数据当作零使用。
+新增适配器以这些固定上游契约为边界：[DSH `5cbf6b8`](https://github.com/deepseek-ai/deepseek-harness/tree/5cbf6b8)、[Cline `df56020`](https://github.com/cline/cline/tree/df56020) 与 [v3.72.0](https://github.com/cline/cline/tree/v3.72.0)、[Roo Code `b867ec9`](https://github.com/RooCodeInc/Roo-Code/tree/b867ec9)、[Kilo `e967b0f`](https://github.com/Kilo-Org/kilocode/tree/e967b0f) 与旧版 `ae046ac`、[Kimi CLI `9ab1286`](https://github.com/MoonshotAI/kimi-cli/tree/9ab1286)、[Qwen Code `0e31c3f`](https://github.com/QwenLM/qwen-code/tree/0e31c3f)／[v0.2.3](https://github.com/QwenLM/qwen-code/tree/v0.2.3)。ZCode（`~/.zcode/cli/db/db.sqlite` 的 `model_usage`）与 Kimi Code（`~/.kimi-code/sessions/**/wire.jsonl`）以 2026-12-17 本机观察到的本地存储契约为准。后续格式变化可能需要更新适配。SQLite 数据源需要 Node 内置 `node:sqlite`；缺失时提示覆盖不足，不把未读取的数据当作零使用。
 
 ## 许可与致谢
 
