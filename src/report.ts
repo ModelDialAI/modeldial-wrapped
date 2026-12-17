@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { isIP } from 'node:net';
 import { FAMILIES, SOURCES, emptyBuckets, tokenSum, type Family, type Md26Report, type UsageRecord } from './types.js';
+import { canonicalModel, isCatalogModel, modelFamily, modelSeries } from './model-catalog.js';
 export const VERSION = '0.2.0';
 export const GENERATED_BY = `modeldial-wrapped@${VERSION}`;
 const modelPattern = /^[a-zA-Z0-9._:+-]{1,64}$/;
@@ -32,45 +33,68 @@ function privateModel(name: string): boolean {
   return false;
 }
 
-const providerPrefix = /^(?:openrouter\/)?(?:openai|anthropic|google|gemini|vertex_ai|xai|x-ai|github-copilot|deepseek|moonshot|moonshotai|kimi|qwen|dashscope|alibaba|zhipu|z-ai|zai|minimax|mistralai|meta-llama)\//;
-const recognizedModelSuffix = /^(?:gpt[._-]|o[1-9][._-]|grok[._-]|gemini[._-]|claude[._-]|deepseek[._-]|kimi[._-]|qwen[0-9._-]|glm[._-]|minimax[._-])/;
+const providerPrefix = /^(?:openrouter\/)?(?:openai|anthropic|google|gemini|vertex_ai|xai|x-ai|github-copilot|deepseek|moonshot|moonshotai|kimi|qwen|dashscope|alibaba|zhipu|z-ai|zai|minimax|mistralai|meta-llama|meta|amazon|baidu|nvidia|stealth|devin|qoder|trae-cn)\//;
+const recognizedModelSuffix = /^(?:gpt[._-]|o[1-9][._-]|grok[._-]|gemini[._-]|gemma[._-]|claude[._-]|haiku[._-]|deepseek[._-]|kimi[._-]|qwen[0-9._-]|glm[._-]|minimax[._-]|mimo[._-]|doubao[._-]|ernie[._-]|step[._-]|hy4(?:[._-]|$)|muse[._-]|longcat[._-]|ling[._-]|swe[._-]|ergo[._-]|nemotron[._-]|savant[._-]|kuka[._-]|crouton[._-]|tinsel[._-]|space-bunny|subq[._-]|egg-alpha|union-alpha|dot(?:[._-]|$))/;
 const driveSegment = /(?:^|[\\/])[a-z]:/i;
+const pathLikePrefix = /^(?:\.{1,2}|~|users?|home|private|tmp|temp|var|etc|root|mnt|media|volumes?|opt|usr|desktop|documents?|downloads?|appdata|library)$/;
+
+function modelToken(value: string): string {
+  const direct = canonicalModel(value);
+  if (direct) return direct;
+  const trimmed = value.trim().toLowerCase();
+  if (!/\s/.test(trimmed)) return trimmed;
+  // Whitespace-compacted lookups apply only to known catalog aliases/display
+  // names; unlisted free-form strings keep their whitespace so modelPattern
+  // still rejects them as unknown.
+  const compact = trimmed.replace(/\s+/g, '-').replace(/^-+|-+$/g, '');
+  return canonicalModel(compact) ?? value;
+}
+function isRecognizedModelToken(token: string): boolean {
+  return isCatalogModel(token) || modelSeries(token) !== 'other' || recognizedModelSuffix.test(token);
+}
+function stripRoute(name: string): string {
+  // Multi-segment gateway routes (e.g. magpie/marvis/Hy4, trae-cn/Kuka-T-max):
+  // strip leading segments only when every segment is a safe route label and
+  // the final segment resolves to a known catalog model or model family.
+  const parts = name.split('/');
+  if (parts.length > 1 && parts[0]) {
+    const suffix = parts[parts.length - 1];
+    const safeRoute = parts.slice(0, -1).every(segment => segment
+      && !driveSegment.test(segment) && !privateModel(segment) && !pathLikePrefix.test(segment)
+      && /^[a-z0-9._:+-]{1,64}$/.test(segment));
+    if (safeRoute) {
+      const token = modelToken(suffix);
+      if (isRecognizedModelToken(token)) return token;
+    }
+  }
+  return name;
+}
 
 function modelName(raw: string): string {
   let name = typeof raw === 'string' ? raw.trim().toLowerCase() : '';
   // Reject any Windows drive-letter segment before or after stripping prefixes
   // (e.g. c:/gpt-test, openai/c:/qwen3-payroll, deepseek/z:/deepseek-private).
   if (driveSegment.test(name)) return name;
-  // Recognized providers and model-family route suffixes only; arbitrary local
-  // paths are replaced, never echoed in errors.
+  // Recognized providers and route prefixes only; arbitrary local paths are
+  // replaced, never echoed in errors.
   const strippedProvider = name.replace(providerPrefix, '');
   if (strippedProvider !== name) {
     name = strippedProvider;
     if (driveSegment.test(name)) return name;
-    return name;
   }
-  const slash = name.indexOf('/');
-  if (slash > 0 && name.indexOf('/', slash + 1) < 0) {
-    const prefix = name.slice(0, slash);
-    const suffix = name.slice(slash + 1);
-    if (/^[a-z0-9._:+-]{1,64}$/.test(prefix) && !driveSegment.test(prefix) && !privateModel(prefix) && recognizedModelSuffix.test(suffix)) {
-      return suffix;
-    }
-  }
-  return name;
+  return stripRoute(name);
 }
 export function normalizeModel(raw: string): string {
   const name = modelName(raw);
   if (/[@\\/~]/.test(name) || driveSegment.test(name)) return 'unknown';
   if (privateModel(name)) return `private-model-${createHash('sha256').update(name).digest('hex').slice(0, 12)}`;
-  return modelPattern.test(name) ? name : 'unknown';
+  const token = modelToken(name);
+  if (/[@\\/~\s]/.test(token)) return 'unknown';
+  if (privateModel(token)) return `private-model-${createHash('sha256').update(token).digest('hex').slice(0, 12)}`;
+  return modelPattern.test(token) ? token : 'unknown';
 }
 export function familyOf(model: string): Family {
-  if (/^(?:gpt(?:[._-]|$)|chatgpt|o[1-9](?:[._-]|$)|codex(?:[._-]|$))/.test(model)) return 'openai';
-  if (/^grok(?:[._-]|$)/.test(model)) return 'grok';
-  if (/^(?:gemini|gemma)(?:[._-]|$)/.test(model)) return 'gemini';
-  if (/^claude(?:[._-]|$)/.test(model)) return 'claude';
-  return 'other';
+  return modelFamily(model);
 }
 export function validateTimezone(tz: string): string {
   if (typeof tz !== 'string' || tz.length > 64 || !/^[A-Za-z][A-Za-z0-9._+-]*(?:\/[A-Za-z0-9._+-]+)*$/.test(tz) || /[\\~@\s]/.test(tz)) throw new Error('Invalid IANA time zone');

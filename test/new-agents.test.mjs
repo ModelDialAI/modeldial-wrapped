@@ -4,6 +4,7 @@ import { mkdir, mkdtemp, writeFile, readFile, rm, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { pathToFileURL } from 'node:url';
 import zlib from 'node:zlib';
 import { syncBuiltinESMExports } from 'node:module';
 import { scan } from '../dist/scan.js';
@@ -451,7 +452,7 @@ test('Kilo continues JSON scanning with a visible warning when node:sqlite is un
   await file(root, '.local/share/kilo/storage/message/s/m.json', kilo('m', { input: 8, output: 2 }));
   const loader = await file(root, 'deny-sqlite.mjs', 'export async function resolve(specifier, context, next) { if (specifier === "node:sqlite") throw new Error("Synthetic missing sqlite"); return next(specifier, context); }');
   const runner = await file(root, 'runner.mjs', `import { scan } from ${JSON.stringify(new URL('../dist/scan.js', import.meta.url).href)}; const result = await scan({ home: ${JSON.stringify(root)}, env: {}, sources: ['kilo-code'] }); console.log(JSON.stringify(result.stats['kilo-code']));`);
-  const output = JSON.parse(execFileSync(process.execPath, ['--no-warnings', '--loader', loader, runner], { encoding: 'utf8' }));
+  const output = JSON.parse(execFileSync(process.execPath, ['--no-warnings', '--loader', pathToFileURL(loader).href, runner], { encoding: 'utf8' }));
   assert.equal(output.tokens, 10); assert.equal(output.warnings['sqlite-unavailable'], 1); assert.equal(output.skipped, 1);
 });
 for (const force of [undefined, 'js', 'system']) {
