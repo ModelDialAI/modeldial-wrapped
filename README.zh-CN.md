@@ -159,7 +159,7 @@ Cline 系列扩展的应用目录为 macOS 的 `~/Library/Application Support/<a
 - **Kimi CLI**：逐步累加 `StatusUpdate` 的 `input_other`、缓存读、缓存创建与输出，不加聚合 input／total。按 provider 消息 ID 跨文件去除 fork 复制前缀；无 ID 时保留每个文件／行的步骤。独立子代理文件优先于父级嵌套镜像，子文件缺失才回退嵌套事件。外层 epoch 秒转换为整数毫秒；不从 Agent 名称推断模型。
 - **Qwen Code**：主账按 ID 去重，时间取 ISO `timestamp`，输入扣除封顶缓存读，缓存写为零。OpenAI／Responses／Qwen OAuth 与订阅输出已含 thoughts；其他认证类型补加独立 thoughts，存在显式总量时防止重复。旧 JSON 仅读 `qwen` 消息，不另加 tool 第五桶。当前聊天只补严格早于最早主账的前缀，或带未见 execution ID 且严格晚于最新主账的尾段；跳过 system／`ui_telemetry`。
 - **证据缺口**：缺少模型标识时填 `unknown`，不用 Agent 名称冒充模型。异常四桶、不可读文件与未解 fork 边界均保留覆盖率告警。缺少稳定 ID 的任意导出副本无法可靠跨文件去重，不通过正文相似度猜测。
-- **模型归一化与隐私脱敏**：剥离已知供应商前缀（如 `openai/`、`anthropic/`、`google/`、`openrouter/...`、`deepseek/`、`moonshot/`、`moonshotai/`、`kimi/`、`qwen/`、`dashscope/`、`alibaba/`、`zhipu/`、`z-ai/`、`zai/`、`minimax/`、`mistralai/`、`meta-llama/`）；保留合法冒号模型别名（如 `gpt-x:fast`、`o3:high`、`qwen3:32b`、`llama3.2:latest`、`anthropic.claude-3-5-sonnet-20241022-v2:0`）；盘符／空标签（`x:`、`C:`、`c:\foo`）、邮箱与本地路径统一归为 `unknown`。凡包含内网主机名、域名、`localhost`、IPv4 或 IPv6（含端口、括号及 `route:` 等多段冒号前后缀）的别名，在全部输出字段中确定性脱敏为 `private-model-<12hex>`（SHA-256 前 48 位，归入 `other`），若同报告内发生哈希碰撞则稳定追加 `-2`、`-3` 后缀以防合并。
+- **模型归一化与隐私脱敏**：内置公开 [ModelDial 模型目录](https://modeldial.com/models) 的快照（66 个可见模型／134 个配置，另含隐藏目录 ID，抓取于 2026-12-17），使目录中每个模型名与显示名都归一为无斜杠的规范标签：剥离供应商前缀（`openai/`、`anthropic/`、`google/`、`gemini/`、`vertex_ai/`、`xai/`、`openrouter/...`、`deepseek/`、`moonshot/`、`moonshotai/`、`kimi/`、`qwen/`、`dashscope/`、`alibaba/`、`zhipu/`、`z-ai/`、`zai/`、`minimax/`、`mistralai/`、`meta-llama/`、`meta/`、`amazon/`、`baidu/`、`nvidia/`、`stealth/`、`devin/`、`qoder/`、`trae-cn/`）；多段网关路由（如 `magpie/marvis/Hy4`、`trae-cn/marvis/Hy4`）仅保留已知模型段；本地别名／显示名映射为站点规范 ID（`Hy4` → `hy4-dev`、`Kimi K3.1 Pro` → `k3.1-pro`、`Kuka-T` → `kuka-t-max`、`MiniMax M4` → `minimax-m78`、`Claude Haiku 5.5` → `haiku-5.5`）。`familyOf()` 将目录中所有 Claude／GPT／Gemini／Grok 条目（含 `haiku-5.5`）归入四个 MD26 阵营；DeepSeek、GLM、Kimi、Qwen、HY、MiniMax、MiMo、Doubao、ERNIE、Step、Muse、LongCat、Ling、Amazon、NVIDIA、SubQ 等站点系列因 `md26-v1` 固定五阵营而仍归 `other`（库调用方可用 `modelSeries()` 获取细分系列）。保留合法冒号模型别名（如 `gpt-x:fast`、`o3:high`、`qwen3:32b`、`llama3.2:latest`、`anthropic.claude-3-5-sonnet-20241022-v2:0`）；盘符／空标签（`x:`、`C:`、`c:\foo`）、邮箱与本地路径统一归为 `unknown`。凡包含内网主机名、域名、`localhost`、IPv4 或 IPv6（含端口、括号及 `route:` 等多段冒号前后缀）的别名，在全部输出字段中确定性脱敏为 `private-model-<12hex>`（SHA-256 前 48 位，归入 `other`），若同报告内发生哈希碰撞则稳定追加 `-2`、`-3` 后缀以防合并。
 
 ## `md26-v1` 协议要点
 
@@ -179,7 +179,7 @@ npm test
 npm pack --dry-run
 ```
 
-测试仅在 `os.tmpdir()` 构造合成样本并在结束后自动清理，运行 `npm test` 绝不读取真实个人日志。覆盖原生／系统／纯 JS 解压、多帧与坏帧、13 源发现、JSON 键序倒置、四桶异常、fork、子代理及跨存储去重。macOS／Linux／Windows 路径规则以合成目录验证，不等于各系统真实安装端到端验收。
+测试仅在 `os.tmpdir()` 构造合成样本并在结束后自动清理，运行 `npm test` 绝不读取真实个人日志。覆盖原生／系统／纯 JS 解压、多帧与坏帧、13 源发现、完整站点模型目录（77 个 ID／66 个可见模型）、JSON 键序倒置、四桶异常、fork、子代理及跨存储去重。macOS／Linux／Windows 路径规则以合成目录验证，不等于各系统真实安装端到端验收。
 
 新增适配器以这些固定上游契约为边界：[DSH `5cbf6b8`](https://github.com/deepseek-ai/deepseek-harness/tree/5cbf6b8)、[Cline `df56020`](https://github.com/cline/cline/tree/df56020) 与 [v3.72.0](https://github.com/cline/cline/tree/v3.72.0)、[Roo Code `b867ec9`](https://github.com/RooCodeInc/Roo-Code/tree/b867ec9)、[Kilo `e967b0f`](https://github.com/Kilo-Org/kilocode/tree/e967b0f) 与旧版 `ae046ac`、[Kimi CLI `9ab1286`](https://github.com/MoonshotAI/kimi-cli/tree/9ab1286)、[Qwen Code `0e31c3f`](https://github.com/QwenLM/qwen-code/tree/0e31c3f)／[v0.2.3](https://github.com/QwenLM/qwen-code/tree/v0.2.3)。后续格式变化可能需要更新适配。SQLite 数据源需要 Node 内置 `node:sqlite`；缺失时提示覆盖不足，不把未读取的数据当作零使用。
 
