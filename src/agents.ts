@@ -1,8 +1,8 @@
-import { readFile } from 'node:fs/promises';
+import { readFile, stat } from 'node:fs/promises';
 import { basename, dirname, join, relative, sep } from 'node:path';
 import { parseMetadata } from './metadata.js';
 import { AgentStore, extensionTaskRoots, millis, unique, usageRecord, validCounts, type AgentEnv } from './agent-stores.js';
-import { warning } from './sqlite.js';
+import { readZcodeDatabase, warning } from './sqlite.js';
 import { type Source, type SourceStats, type UsageRecord } from './types.js';
 import { scanKilo } from './kilo.js';
 
@@ -210,10 +210,101 @@ export async function scanQwen(home: string, env: AgentEnv, s: SourceStats): Pro
   return [...out.values()];
 }
 
+interface KimiCodeUsage { inputOther: number; output: number; inputCacheRead: number; inputCacheCreation: number; }
+function kimiCodeBuckets(u: any, s: SourceStats): KimiCodeUsage | undefined {
+  if (!u || typeof u !== 'object') return undefined;
+  const inputOther = u.inputOther ?? 0; const output = u.output ?? 0;
+  const inputCacheRead = u.inputCacheRead ?? 0; const inputCacheCreation = u.inputCacheCreation ?? 0;
+  if (!validCounts(s, inputOther, output, inputCacheRead, inputCacheCreation)) return undefined;
+  return { inputOther, output, inputCacheRead, inputCacheCreation };
+}
+
+export async function scanZcode(home: string, env: AgentEnv, s: SourceStats): Promise<UsageRecord[]> {
+  const dbPath = env.ZCODE_DB || join(env.ZCODE_HOME || join(home, '.zcode'), 'cli', 'db', 'db.sqlite');
+  try { if (!(await stat(dbPath)).isFile()) return []; }
+  catch (error: any) {
+    if (!['ENOENT', 'ENOTDIR'].includes(error?.code)) { warning(s, 'directory-unreadable'); s.skipped++; }
+    return [];
+  }
+  s.files = 1;
+  return readZcodeDatabase(dbPath, s);
+}
+
+// Kimi Code (the newer agent runtime under ~/.kimi-code) logs two usage
+// views per model call: step.end events (no stable model on older files) and
+// usage.record ledger entries (model + scope, no ID). They describe the same
+// turn-scope call with identical disjoint buckets, so match them by
+// agent+buckets+nearest time and count once; unmatched step.end entries and
+// prediction/session-scope ledger entries are still billable and are kept.
+export async function scanKimiCode(home: string, env: AgentEnv, s: SourceStats): Promise<UsageRecord[]> {
+  const store = new AgentStore(s);
+  const root = join(env.KIMI_CODE_HOME || env.KIMI_CODE_SHARE_DIR || join(home, '.kimi-code'), 'sessions');
+  const paths = await store.files([root], n => n === 'wire.jsonl'); s.files = paths.length;
+  const out = new Map<string, UsageRecord>();
+  for (const path of paths) {
+    const steps: Array<{ line: number; agent: string; time: number; messageId?: string; uuid?: string; model?: string; usage: KimiCodeUsage }> = [];
+    const usages: Array<{ line: number; agent: string; time: number; model?: string; scope: string; usage: KimiCodeUsage }> = [];
+    await store.lines(path, (d, line) => {
+      if (d?.type === 'context.append_loop_event' && d.event?.type === 'step.end') {
+        const usage = kimiCodeBuckets(d.event.usage, s); if (!usage) return;
+        steps.push({
+          line, agent: typeof d.agentId === 'string' ? d.agentId : '', time: millis(d.time),
+          messageId: typeof d.event.messageId === 'string' && d.event.messageId ? d.event.messageId : undefined,
+          uuid: typeof d.event.uuid === 'string' && d.event.uuid ? d.event.uuid : undefined,
+          model: typeof d.event.model === 'string' && d.event.model ? d.event.model : undefined,
+          usage,
+        });
+      } else if (d?.type === 'usage.record') {
+        const usage = kimiCodeBuckets(d.usage, s); if (!usage) return;
+        usages.push({
+          line, agent: typeof d.agentId === 'string' ? d.agentId : '', time: millis(d.time),
+          model: typeof d.model === 'string' && d.model ? d.model : undefined,
+          scope: typeof d.usageScope === 'string' ? d.usageScope : '', usage,
+        });
+      }
+    });
+    const tuple = (agent: string, u: KimiCodeUsage) => `${agent}|${u.inputOther}|${u.output}|${u.inputCacheRead}|${u.inputCacheCreation}`;
+    const pool = new Map<string, number[]>();
+    usages.forEach((u, index) => {
+      if (u.scope && u.scope !== 'turn') return;
+      const key = tuple(u.agent, u.usage);
+      const list = pool.get(key) ?? []; list.push(index); pool.set(key, list);
+    });
+    const matched = new Set<number>();
+    const emit = (key: string, model: unknown, time: number, u: KimiCodeUsage) => {
+      if (out.has(key)) return;
+      const r = usageRecord('kimi-code', model ?? 'unknown', time, key, {
+        input: u.inputOther, cacheRead: u.inputCacheRead, cacheWrite: u.inputCacheCreation, output: u.output,
+      }, s);
+      if (r) out.set(key, r);
+    };
+    for (const step of steps) {
+      let matchedIndex = -1; let delta = Infinity;
+      for (const index of pool.get(tuple(step.agent, step.usage)) ?? []) {
+        if (matched.has(index)) continue;
+        const gap = Math.abs(usages[index]!.time - step.time);
+        if (Number.isFinite(gap) ? gap < delta : delta === Infinity) { matchedIndex = index; delta = Number.isFinite(gap) ? gap : Infinity; }
+      }
+      const twin = matchedIndex >= 0 ? usages[matchedIndex] : undefined;
+      if (twin) matched.add(matchedIndex);
+      const key = step.messageId ? `kimi-code|message:${step.messageId}` : step.uuid ? `kimi-code|message:${step.uuid}` : `kimi-code|${path}|step:${step.line}`;
+      const stepTime = Number.isSafeInteger(step.time) && step.time > 0 ? step.time : NaN;
+      emit(key, step.model ?? twin?.model, Number.isFinite(stepTime) ? stepTime : twin?.time ?? NaN, step.usage);
+    }
+    usages.forEach((u, index) => {
+      if (matched.has(index)) return;
+      emit(`kimi-code|${path}|usage:${u.line}`, u.model, u.time, u.usage);
+    });
+  }
+  return [...out.values()];
+}
+
 export async function scanAdditionalSource(source: Source, home: string, env: AgentEnv, s: SourceStats): Promise<UsageRecord[]> {
   if (source === 'dsh') return scanDsh(home, env, s);
   if (source === 'cline') return scanCline(home, env, s);
   if (source === 'kimi-cli') return scanKimi(home, env, s);
+  if (source === 'zcode') return scanZcode(home, env, s);
+  if (source === 'kimi-code') return scanKimiCode(home, env, s);
   if (source === 'qwen-code') return scanQwen(home, env, s);
   if (source === 'roo-code') return scanLegacyUi(source, unique([...(await extensionTaskRoots(home, env, 'rooveterinaryinc.roo-cline', s)), join(env.HOME || env.USERPROFILE || home, '.vscode-mock', 'global-storage', 'tasks')]), s);
   if (source === 'kilo-code') {

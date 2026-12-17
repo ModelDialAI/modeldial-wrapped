@@ -4,6 +4,7 @@ import { mkdir, mkdtemp, writeFile, readFile, rm, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { pathToFileURL } from 'node:url';
 import zlib from 'node:zlib';
 import { syncBuiltinESMExports } from 'node:module';
 import { scan } from '../dist/scan.js';
@@ -19,7 +20,7 @@ import { coverageNotice } from '../dist/cli.js';
 const iso = '2026-05-01T12:00:00.000Z'; const time = Date.parse(iso);
 const stats = () => ({ files: 0, records: 0, tokens: 0, elapsedMs: 0, skipped: 0, malformed: 0, warnings: {} });
 const buckets = r => [r.input, r.cacheRead, r.cacheWrite, r.output];
-const extra = ['dsh', 'cline', 'roo-code', 'kilo-code', 'kimi-cli', 'qwen-code'];
+const extra = ['dsh', 'cline', 'roo-code', 'kilo-code', 'kimi-cli', 'qwen-code', 'zcode', 'kimi-code'];
 async function fixture(t) {
   const root = await mkdtemp(join(tmpdir(), 'modeldial-wrapped-new-agents-'));
   t.after(() => rm(root, { recursive: true, force: true })); return root;
@@ -50,7 +51,7 @@ function rawFrame(bytes) {
   return Buffer.concat([descriptor, size, ...blocks]);
 }
 
-test('0.2.0 exposes exactly thirteen stable source identifiers', async () => {
+test('0.2.0 exposes exactly fifteen stable source identifiers', async () => {
   assert.equal(VERSION, '0.2.0');
   assert.deepEqual(SOURCES, ['codex', 'claude-code', 'antigravity', 'gemini-cli', 'grok', 'opencode', 'openclaw', ...extra]);
   const pkg = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
@@ -358,7 +359,7 @@ test('new public provider/model prefixes normalize while host, drive, path and e
   for (const name of ['C:/qwen3', '/Users/private/kimi-k2', 'person@example.com', '~/deepseek-v3', 'c:\\kimi-k2']) assert.equal(normalizeModel(name), 'unknown');
 });
 
-test('all thirteen sources are discovered in a read-only synthetic integration scan', async t => {
+test('all fifteen sources are discovered in a read-only synthetic integration scan', async t => {
   const root = await fixture(t);
   await file(root, '.codex/sessions/a.jsonl', [{ type: 'session_meta', payload: { id: 'a' } }, { type: 'turn_context', payload: { model: 'gpt-test' } }, { type: 'event_msg', timestamp: iso, payload: { type: 'token_count', info: { total_token_usage: { input_tokens: 10, output_tokens: 2 } } } }], true);
   await file(root, '.claude/projects/a/a.jsonl', [{ type: 'assistant', timestamp: iso, requestId: 'r', message: { id: 'm', model: 'claude-test', usage: { input_tokens: 10, output_tokens: 2 } } }], true);
@@ -373,17 +374,27 @@ test('all thirteen sources are discovered in a read-only synthetic integration s
   await file(root, '.kilocode/cli/global/tasks/a/ui_messages.json', [ui({ tokensIn: 10, tokensOut: 2 })]);
   await file(root, '.kimi/sessions/a/wire.jsonl', [wire({}, 'a')], true);
   await file(root, '.qwen/usage/token-usage-a.jsonl', [ledger('a')], true);
+  const zcodePath = join(root, '.zcode/cli/db/db.sqlite'); await mkdir(dirname(zcodePath), { recursive: true });
+  const zcodeSqlite = await sqliteModule();
+  if (zcodeSqlite) {
+    const db = new zcodeSqlite.DatabaseSync(zcodePath);
+    db.exec('CREATE TABLE model_usage(id TEXT, model_id TEXT, input_tokens INTEGER, output_tokens INTEGER, cache_read_input_tokens INTEGER, cache_creation_input_tokens INTEGER, started_at INTEGER, completed_at INTEGER)');
+    db.prepare('INSERT INTO model_usage VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run('z1', 'trae-cn/Kuka-T-max', 10, 2, 0, 0, time, time);
+    db.close();
+  }
+  await file(root, '.kimi-code/sessions/ws/session/agents/main/wire.jsonl', [{ type: 'usage.record', agentId: 'main', model: 'magpie/marvis/Hy4', usage: { inputOther: 8, output: 2, inputCacheRead: 3, inputCacheCreation: 1 }, usageScope: 'turn', time }], true);
   const before = await stat(uiPath); const bytes = await readFile(uiPath);
   const result = await scan({ home: root, env: {}, workers: 1 });
   const report = buildReport(result.records, { year: 2026, tz: 'UTC', now: new Date('2027-01-01') });
-  assert.equal(report.agentsCount, 13); assert.deepEqual(report.sources, [...SOURCES].sort()); assertReport(report);
-  assert.equal(report.totals.tokens, 7 * 12 + 20 + 12 + 12 + 12 + 20 + 110);
+  const expectedSources = zcodeSqlite ? [...SOURCES].sort() : SOURCES.filter(s => s !== 'zcode').sort();
+  assert.equal(report.agentsCount, expectedSources.length); assert.deepEqual(report.sources, expectedSources); assertReport(report);
+  assert.equal(report.totals.tokens, 7 * 12 + 20 + 12 + 12 + 12 + 20 + 110 + (zcodeSqlite ? 12 : 0) + 14);
   assert.equal(report.totals.tokens, result.records.reduce((n, r) => n + tokenSum(r), 0));
   assert.equal((await stat(uiPath)).mtimeMs, before.mtimeMs); assert.deepEqual(await readFile(uiPath), bytes); assert.doesNotMatch(JSON.stringify(report), /SYNTHETIC|REQUEST|sessionID/);
 });
-test('CLI accepts six new source flags and keeps anomaly warnings on stderr without verbose', async t => {
+test('CLI accepts additional source flags and keeps anomaly warnings on stderr without verbose', async t => {
   const root = await fixture(t); await file(root, '.cline/data/sessions/root/lead.messages.json', { messages: [{ id: 'bad', role: 'assistant', ts: time, metrics: { inputTokens: 1, cacheReadTokens: 2 } }] });
-  const env = { ...process.env, HOME: root, USERPROFILE: root, DSH_HOME: join(root, '.dsh'), CLINE_DIR: join(root, '.cline'), CLINE_DATA_DIR: join(root, '.cline/data'), CLINE_SESSION_DATA_DIR: join(root, '.cline/data/sessions'), KIMI_SHARE_DIR: join(root, '.kimi'), XDG_DATA_HOME: join(root, '.local/share'), XDG_CONFIG_HOME: join(root, '.config'), QWEN_HOME: join(root, '.qwen'), QWEN_RUNTIME_DIR: join(root, '.qwen'), APPDATA: join(root, 'appdata'), VSCODE_APPDATA: join(root, 'vscode') }; delete env.KILO_DB;
+  const env = { ...process.env, HOME: root, USERPROFILE: root, DSH_HOME: join(root, '.dsh'), CLINE_DIR: join(root, '.cline'), CLINE_DATA_DIR: join(root, '.cline/data'), CLINE_SESSION_DATA_DIR: join(root, '.cline/data/sessions'), KIMI_SHARE_DIR: join(root, '.kimi'), KIMI_CODE_HOME: join(root, '.kimi-code'), ZCODE_HOME: join(root, '.zcode'), XDG_DATA_HOME: join(root, '.local/share'), XDG_CONFIG_HOME: join(root, '.config'), QWEN_HOME: join(root, '.qwen'), QWEN_RUNTIME_DIR: join(root, '.qwen'), APPDATA: join(root, 'appdata'), VSCODE_APPDATA: join(root, 'vscode') }; delete env.KILO_DB;
   const { spawnSync } = await import('node:child_process');
   const cli = spawnSync(process.execPath, ['dist/cli.js', '--sources', extra.join(','), '--year', '2026', '--tz', 'UTC', '--json'], { env, encoding: 'utf8' });
   assert.equal(cli.status, 0, cli.stderr); assert.match(cli.stderr, /usage-bucket-anomaly=1/); assert.match(cli.stderr, /partial scan coverage/); assert.equal(JSON.parse(cli.stdout).generatedBy, 'modeldial-wrapped@0.2.0');
@@ -451,7 +462,7 @@ test('Kilo continues JSON scanning with a visible warning when node:sqlite is un
   await file(root, '.local/share/kilo/storage/message/s/m.json', kilo('m', { input: 8, output: 2 }));
   const loader = await file(root, 'deny-sqlite.mjs', 'export async function resolve(specifier, context, next) { if (specifier === "node:sqlite") throw new Error("Synthetic missing sqlite"); return next(specifier, context); }');
   const runner = await file(root, 'runner.mjs', `import { scan } from ${JSON.stringify(new URL('../dist/scan.js', import.meta.url).href)}; const result = await scan({ home: ${JSON.stringify(root)}, env: {}, sources: ['kilo-code'] }); console.log(JSON.stringify(result.stats['kilo-code']));`);
-  const output = JSON.parse(execFileSync(process.execPath, ['--no-warnings', '--loader', loader, runner], { encoding: 'utf8' }));
+  const output = JSON.parse(execFileSync(process.execPath, ['--no-warnings', '--loader', pathToFileURL(loader).href, runner], { encoding: 'utf8' }));
   assert.equal(output.tokens, 10); assert.equal(output.warnings['sqlite-unavailable'], 1); assert.equal(output.skipped, 1);
 });
 for (const force of [undefined, 'js', 'system']) {

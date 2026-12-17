@@ -1,7 +1,7 @@
 import { basename } from 'node:path';
 import { parseMetadata } from './metadata.js';
 import { AntigravityIndex, antigravityIds, antigravityRecord, normalizeAntigravityId, openCodeRecord, retainHighest } from './parsers.js';
-import type { SourceStats, UsageRecord } from './types.js';
+import { MAX_DATE_MS, type SourceStats, type UsageRecord } from './types.js';
 import { antigravityModel, parseGeneration, parseStep, parseTrajectoryTime, type AgMetadata } from './antigravity-proto.js';
 
 export async function sqliteModule(): Promise<any | undefined> {
@@ -57,6 +57,50 @@ export async function readOpenCodeDatabase(path: string, stats: SourceStats): Pr
         if (row.row_type === 'compaction' && data.status !== 'completed') continue;
         retainHighest(out, openCodeRecord(data, row.id, row.session_id, row.time_created));
       }
+    }
+    db.exec('ROLLBACK');
+  } catch { warning(stats, 'sqlite-read-failed'); stats.skipped++; }
+  finally { db?.close(); }
+  return [...out.values()];
+}
+
+export async function readZcodeDatabase(path: string, stats: SourceStats): Promise<UsageRecord[]> {
+  const sqlite = await sqliteModule();
+  if (!sqlite) { warning(stats, 'sqlite-unavailable'); stats.skipped++; return []; }
+  let db: any;
+  const out = new Map<string, UsageRecord>();
+  try {
+    db = new sqlite.DatabaseSync(path, { readOnly: true });
+    db.exec('PRAGMA query_only = ON; BEGIN DEFERRED TRANSACTION');
+    const names = tables(db);
+    if (!names.has('model_usage') || !hasColumns(db, 'model_usage', ['id', 'model_id', 'input_tokens', 'output_tokens', 'cache_read_input_tokens', 'cache_creation_input_tokens'])) {
+      warning(stats, 'sqlite-unsupported-schema'); stats.skipped++; return [];
+    }
+    const hasStarted = hasColumns(db, 'model_usage', ['started_at']);
+    const hasCompleted = hasColumns(db, 'model_usage', ['completed_at']);
+    if (!hasStarted && !hasCompleted) { warning(stats, 'sqlite-unsupported-schema'); stats.skipped++; return []; }
+    // SQLite projects ONLY usage metadata; message bodies, prompts and error text never enter the JS runtime.
+    const query = `SELECT id, model_id, input_tokens, output_tokens, cache_read_input_tokens, cache_creation_input_tokens, ${hasStarted ? 'started_at' : 'NULL AS started_at'}, ${hasCompleted ? 'completed_at' : 'NULL AS completed_at'} FROM model_usage`;
+    for (const row of db.prepare(query).iterate()) {
+      const input = row.input_tokens ?? 0, output = row.output_tokens ?? 0;
+      const read = row.cache_read_input_tokens ?? 0, write = row.cache_creation_input_tokens ?? 0;
+      if ([input, output, read, write].some(n => typeof n !== 'number' || !Number.isSafeInteger(n) || n < 0)) {
+        warning(stats, 'usage-bucket-anomaly'); continue;
+      }
+      // ZCode stores provider-style inclusive input_tokens (total = input + output).
+      if (input < read + write) { warning(stats, 'usage-bucket-anomaly'); continue; }
+      const uncached = input - read - write; const total = uncached + read + write + output;
+      if (!total) continue;
+      let time = typeof row.started_at === 'number' && row.started_at > 0 ? row.started_at : NaN;
+      if (!Number.isFinite(time)) time = typeof row.completed_at === 'number' && row.completed_at > 0 ? row.completed_at : NaN;
+      if (Number.isFinite(time) && time > 0 && time < 1e11) time *= 1000;
+      if (!Number.isSafeInteger(time) || time <= 0 || time > MAX_DATE_MS) { warning(stats, 'usage-timestamp-missing'); continue; }
+      const id = typeof row.id === 'string' && row.id.trim() ? row.id.trim() : undefined;
+      if (!id) { warning(stats, 'usage-id-missing'); continue; }
+      const key = `zcode|usage:${id}`;
+      if (out.has(key)) { warning(stats, 'usage-id-duplicate'); continue; }
+      const model = typeof row.model_id === 'string' && row.model_id.trim() ? row.model_id : 'unknown';
+      out.set(key, { source: 'zcode', model, timestamp: time, key, input: uncached, cacheRead: read, cacheWrite: write, output });
     }
     db.exec('ROLLBACK');
   } catch { warning(stats, 'sqlite-read-failed'); stats.skipped++; }

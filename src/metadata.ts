@@ -18,6 +18,7 @@ output_tokens_details cache_creation ephemeral_5m_input_tokens ephemeral_1h_inpu
 isSeeded seedLength seq turn step stream cacheReadTokens cacheWriteTokens
 say ts modelInfo providerId tokensIn tokensOut cacheReads cacheWrites metrics model_usage
 agent_id agentId event token_usage input_other input_cache_read input_cache_creation
+inputOther inputCacheRead inputCacheCreation usageScope turnId messageId
 executionId authType cachedTokens thoughtsTokens model_provider_id cost`.split(/\s+/));
 const numericFields = new Set(`input_tokens cached_input_tokens cache_write_input_tokens cache_creation_tokens cache_creation_input_tokens
 cache_read_input_tokens output_tokens reasoning_output_tokens total_tokens input output cacheRead cacheWrite cache_read_tokens cache_write_tokens
@@ -25,7 +26,7 @@ reasoning total read write prompt candidates cached cached_tokens thoughts thoug
 prompt_tokens candidates_tokens promptTokenCount cachedContentTokenCount candidatesTokenCount thoughtsTokenCount toolUsePromptTokenCount totalTokenCount
 inputTokens outputTokens cachedReadTokens cacheCreationTokens reasoningTokens totalTokens ephemeral_5m_input_tokens ephemeral_1h_input_tokens
 seedLength seq turn step cacheReadTokens cacheWriteTokens tokensIn tokensOut cacheReads cacheWrites ts
-input_other input_cache_read input_cache_creation cachedTokens thoughtsTokens cost`.split(/\s+/));
+input_other input_cache_read input_cache_creation inputOther inputCacheRead inputCacheCreation cachedTokens thoughtsTokens cost`.split(/\s+/));
 const objects = new Set(`message payload info usage usageMetadata tokens total_token_usage last_token_usage params update _meta subagent
 thread_spawn history_base cache stats result data modelUsage models output_tokens_details cache_creation thread_token_usage thread_settings
 modelInfo metrics event token_usage`.split(/\s+/));
